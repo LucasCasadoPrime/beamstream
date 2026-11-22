@@ -226,15 +226,25 @@ pub const KEY_C: u16 = 8;
 pub const KEY_V: u16 = 9;
 
 pub fn send_key_with_command(key: u16) {
-    use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
+    send_key(key, core_graphics::event::CGEventFlags::CGEventFlagCommand);
+}
+
+/// Presses and releases `key` with the `flags` modifiers held.
+pub(super) fn send_key(key: u16, flags: core_graphics::event::CGEventFlags) {
+    use core_graphics::event::{CGEvent, CGEventTapLocation};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
     let Ok(source) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else { return };
     for down in [true, false] {
         if let Ok(ev) = CGEvent::new_keyboard_event(source.clone(), key, down) {
-            ev.set_flags(CGEventFlags::CGEventFlagCommand);
+            ev.set_flags(flags);
             ev.post(CGEventTapLocation::HID);
         }
     }
+}
+
+/// Opens a web address in the default browser.
+pub fn open_url(url: &str) {
+    let _ = std::process::Command::new("open").arg(url).spawn();
 }
 
 /// Opens System Settings at the keyboard shortcuts, where Spotlight's ⌘Space can be turned off.

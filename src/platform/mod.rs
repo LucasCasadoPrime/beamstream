@@ -8,6 +8,8 @@ pub mod login;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+pub mod system;
+#[cfg(target_os = "macos")]
 pub mod tray;
 
 #[cfg(target_os = "macos")]

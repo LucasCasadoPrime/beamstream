@@ -1,10 +1,13 @@
-//! Actions with side effects outside the window: hiding, writing the clipboard,
-//! pasting into the app in front and converting its selected text.
+//! Actions with side effects outside the window: hiding, opening apps, files and web pages,
+//! writing the clipboard, pasting into the app in front, converting its selected text and
+//! running system commands.
 
 use super::App;
 use crate::features::apps;
 use crate::features::change_case::Case;
 use crate::features::clipboard::Entry;
+use crate::features::files::File;
+use crate::features::system::Action;
 use std::sync::atomic::Ordering;
 
 /// Pause after hiding before sending keys to the app in front.
@@ -37,6 +40,39 @@ impl App {
         }
         #[cfg(not(target_os = "macos"))]
         let _ = (app, reveal);
+    }
+
+    /// Opens the file with its app, or with `reveal` shows it in Finder.
+    pub(super) fn open_file(&mut self, file: &File, reveal: bool) {
+        self.hide();
+        #[cfg(target_os = "macos")]
+        if reveal {
+            crate::platform::apps::reveal_in_finder(&file.path);
+        } else {
+            crate::platform::apps::open(&file.path);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (file, reveal);
+    }
+
+    pub(super) fn open_url(&mut self, url: &str) {
+        self.hide();
+        #[cfg(target_os = "macos")]
+        crate::platform::open_url(url);
+        #[cfg(not(target_os = "macos"))]
+        let _ = url;
+    }
+
+    /// Runs a system command in the background. Commands that report a result keep the window
+    /// open to show it in the footer; the others hide it first.
+    pub(super) fn run_system(&mut self, action: Action) {
+        if !action.reports_result() {
+            self.hide();
+        }
+        #[cfg(target_os = "macos")]
+        mac::run_system(self.shared.clone(), self.ctx.clone(), action);
+        #[cfg(not(target_os = "macos"))]
+        let _ = action;
     }
 
     /// Puts an entry back on the clipboard, then pastes it into the app in front (or only copies).
@@ -92,7 +128,9 @@ mod mac {
     use super::{HAND_BACK_DELAY_MS, RESTORE_DELAY_MS};
     use crate::app::shared::Shared;
     use crate::features::change_case::Case;
-    use crate::platform::{self, ClipboardSnapshot};
+    use crate::features::system::Action;
+    use crate::platform::{self, system, ClipboardSnapshot};
+    use eframe::egui;
     use std::sync::atomic::Ordering;
     use std::sync::Arc;
     use std::time::Duration;
@@ -143,6 +181,41 @@ mod mac {
                 let cc = platform::write_clipboard(&result);
                 shared.own_change.store(cc, Ordering::SeqCst);
             }
+        });
+    }
+
+    pub fn run_system(shared: Arc<Shared>, ctx: egui::Context, action: Action) {
+        std::thread::spawn(move || {
+            if !action.reports_result() {
+                // Let the app in front come back first.
+                std::thread::sleep(Duration::from_millis(HAND_BACK_DELAY_MS));
+            }
+            let outcome = match action {
+                Action::LockScreen if !platform::accessibility_trusted(true) => {
+                    Err("Allow Accessibility access to lock the screen".to_string())
+                }
+                Action::LockScreen => Ok(None),
+                Action::Sleep => system::sleep().map(|_| None),
+                Action::EmptyTrash => system::empty_trash().map(|_| Some("Trash emptied".to_string())),
+                Action::ToggleDarkMode => system::toggle_dark_mode().map(|_| None),
+                Action::ToggleMute => system::toggle_mute().map(|_| None),
+                Action::EjectDisks => system::eject_disks().map(|n| {
+                    Some(match n {
+                        0 => "No disk to eject".to_string(),
+                        1 => "Ejected 1 disk".to_string(),
+                        n => format!("Ejected {n} disks"),
+                    })
+                }),
+            };
+            if action == Action::LockScreen && outcome.is_ok() {
+                system::lock_screen();
+            }
+            match outcome {
+                Ok(Some(message)) => shared.notify(message),
+                Ok(None) => {}
+                Err(e) => shared.notify(e),
+            }
+            ctx.request_repaint();
         });
     }
 

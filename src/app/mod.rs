@@ -14,8 +14,11 @@ use crate::features::apps::{self, icons::Icons, Catalog};
 use crate::features::change_case::{self, Case};
 use crate::features::clipboard::{self, settings, settings_view, Entry, History, PrimaryAction};
 use crate::features::calculator;
-use crate::features::launcher::{self, Command, RootItem};
-use crate::features::preferences::{self as prefs, LaunchAtLogin, Preferences, CHOICES};
+use crate::features::convert::{self, Rates};
+use crate::features::files::{self, File};
+use crate::features::launcher::{self, Command, RootItem, Sources};
+use crate::features::preferences::{self as prefs, choices, LaunchAtLogin, Preferences};
+use crate::features::system::Action;
 use crate::ui::chrome::{self, Shortcut, Status};
 use crate::ui::widgets::ListState;
 use crate::ui::{fonts, theme};
@@ -36,8 +39,16 @@ enum View {
     Cases,
     /// Clipboard settings.
     Settings,
-    /// Beamstream settings: hotkey and launch at login.
+    /// Beamstream settings: hotkey, launch at login, search keywords.
     Preferences,
+    Files,
+}
+
+/// An action waiting for ↩ to confirm it, or esc to cancel.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Confirm {
+    DeleteAll,
+    EmptyTrash,
 }
 
 impl View {
@@ -48,6 +59,7 @@ impl View {
             "cases" => View::Cases,
             "settings" => View::Settings,
             "preferences" => View::Preferences,
+            "files" => View::Files,
             _ => View::Root,
         }
     }
@@ -59,6 +71,7 @@ impl View {
             View::Cases => change_case::view::HINT,
             View::Settings => settings_view::HINT,
             View::Preferences => prefs::view::HINT,
+            View::Files => files::view::HINT,
         }
     }
 }
@@ -75,15 +88,19 @@ pub struct App {
     prev_app: Option<String>,
     was_focused: bool,
     toast: Option<(String, Instant)>,
-    confirm_delete_all: bool,
+    confirm: Option<Confirm>,
     icons: Icons,
     prefs: Preferences,
     /// Waiting for a new hotkey to be typed in Beamstream Settings.
     recording_hotkey: bool,
+    /// The search engine whose new keyword is being typed in the search field.
+    editing_keyword: Option<usize>,
     launch_at_login: LaunchAtLogin,
     screenshot: Option<screenshot::Run>,
     hotkey_note: Option<String>,
     hotkeys: Option<crate::platform::hotkeys::Hotkeys>,
+    /// For background work that reports back, such as system commands.
+    ctx: egui::Context,
     #[cfg(target_os = "macos")]
     tray: Option<crate::platform::tray::Tray>,
 }
@@ -96,7 +113,7 @@ impl App {
 
         let persist = screenshot.is_none();
         let mut app = App {
-            shared: Arc::new(Shared::new(History::load(persist), Catalog::load(persist))),
+            shared: Arc::new(Shared::new(History::load(persist), Catalog::load(persist), Rates::load())),
             view: View::Root,
             query: String::new(),
             last_query: String::new(),
@@ -106,23 +123,30 @@ impl App {
             prev_app: None,
             was_focused: false,
             toast: None,
-            confirm_delete_all: false,
+            confirm: None,
             icons: Icons::new(&cc.egui_ctx),
             prefs: if persist { Preferences::load() } else { Preferences::default() },
             recording_hotkey: false,
+            editing_keyword: None,
             launch_at_login: LaunchAtLogin::Unavailable,
             screenshot: None,
             hotkey_note: None,
             hotkeys: None,
+            ctx: cc.egui_ctx.clone(),
             #[cfg(target_os = "macos")]
             tray: None,
         };
 
         apps::index::refresh(app.shared.clone(), cc.egui_ctx.clone());
         match screenshot {
-            None => app.start_background(&cc.egui_ctx),
+            None => {
+                files::index::refresh(app.shared.clone(), cc.egui_ctx.clone());
+                convert::rates::refresh(app.shared.clone());
+                app.start_background(&cc.egui_ctx);
+            }
             Some(request) => {
                 demo::fill(&mut app.shared.history.lock().unwrap());
+                demo::fill_files(&mut app.shared.files.lock().unwrap());
                 app.selection = Some(demo::SELECTION.into());
                 app.prev_app = Some(demo::FRONT_APP.into());
                 app.view = View::from_arg(request.view.as_deref().unwrap_or_default());
@@ -165,7 +189,8 @@ impl App {
     }
 
     /// Picks up what the hotkey captured when it last opened the window, and background messages.
-    /// Each opening also rescans the applications, so newly installed ones show up.
+    /// Each opening also rereads the preferences and rescans the applications, so newly installed
+    /// ones show up; the file index and exchange rates are renewed when they are old.
     fn sync_summon(&mut self, ctx: &egui::Context) {
         let summoned = {
             let s = self.shared.summon.lock().unwrap();
@@ -176,8 +201,10 @@ impl App {
             self.selection = selection;
             self.prev_app = prev_app;
             self.go(View::Root);
-            self.confirm_delete_all = false;
+            self.reload_preferences();
             apps::index::refresh(self.shared.clone(), ctx.clone());
+            files::index::refresh(self.shared.clone(), ctx.clone());
+            convert::rates::refresh(self.shared.clone());
         }
         let message = self.shared.toast.lock().unwrap().take();
         if let Some(t) = message {
@@ -187,6 +214,8 @@ impl App {
 
     fn go(&mut self, view: View) {
         self.cancel_recording();
+        self.cancel_keyword();
+        self.confirm = None;
         self.view = view;
         self.query.clear();
         self.last_query.clear();
@@ -204,7 +233,17 @@ impl App {
         let ask_accessibility = self.screenshot.is_none() && !crate::platform::accessibility_trusted(false);
         #[cfg(not(target_os = "macos"))]
         let ask_accessibility = false;
-        launcher::items(&self.query, ask_accessibility, &self.shared.apps.lock().unwrap())
+        let sources = Sources {
+            apps: &self.shared.apps.lock().unwrap(),
+            files: &mut self.shared.files.lock().unwrap(),
+            engines: &self.prefs.search_engines,
+            rates: &self.shared.rates.lock().unwrap(),
+        };
+        launcher::items(&self.query, ask_accessibility, sources)
+    }
+
+    fn file_items(&self) -> Vec<File> {
+        self.shared.files.lock().unwrap().search(&self.query, files::VIEW_LIMIT)
     }
 
     fn clipboard_items(&self) -> Vec<Entry> {
@@ -221,7 +260,8 @@ impl App {
             View::Clipboard => self.clipboard_items().len(),
             View::Cases => self.case_items().len(),
             View::Settings => settings::OPTION_COUNT,
-            View::Preferences => CHOICES.len(),
+            View::Preferences => choices(&self.prefs).len(),
+            View::Files => self.file_items().len(),
         }
     }
 
@@ -231,6 +271,7 @@ impl App {
         match cmd {
             Command::ClipboardHistory => self.go(View::Clipboard),
             Command::ChangeCase => self.go(View::Cases),
+            Command::SearchFiles => self.go(View::Files),
             Command::ClipboardSettings => self.go(View::Settings),
             Command::Settings => {
                 self.refresh_launch_at_login();
@@ -254,32 +295,37 @@ impl App {
 
     /// Runs the selected row: ↩, or ⌘↩ for the `alternate` action.
     fn activate(&mut self, alternate: bool) {
+        if let Some(confirmed) = self.confirm.take() {
+            match confirmed {
+                Confirm::DeleteAll => {
+                    self.shared.history.lock().unwrap().delete_all();
+                    self.say("Clipboard history cleared (pinned entries kept)");
+                }
+                Confirm::EmptyTrash => self.run_system(Action::EmptyTrash),
+            }
+            return;
+        }
         let index = self.list.selected;
         match self.view {
             View::Root => match self.root_items().get(index).cloned() {
+                Some(RootItem::Web(search)) => self.open_url(&search.url()),
                 // ↩ opens the app, ⌘↩ shows it in Finder.
                 Some(RootItem::App(a)) => self.open_app(&a, alternate),
                 // ↩ copies the answer; ⌘↩ pastes it and leaves the clipboard as it was.
                 Some(RootItem::Calc) => {
                     if let Some(answer) = calculator::answer(&self.query) {
-                        if alternate {
-                            self.paste_text(&answer);
-                        } else {
-                            self.put_text(&answer, false);
-                        }
+                        self.use_answer(&answer, alternate);
                     }
                 }
+                Some(RootItem::Convert(c)) => self.use_answer(&c.answer, alternate),
                 Some(RootItem::Command(c)) => self.run_command(c),
+                Some(RootItem::System(a)) if a.needs_confirmation() => self.confirm = Some(Confirm::EmptyTrash),
+                Some(RootItem::System(a)) => self.run_system(a),
+                Some(RootItem::File(f)) => self.open_file(&f, alternate),
                 Some(RootItem::Case(c)) => self.use_case(c, !alternate),
                 None => {}
             },
             View::Clipboard => {
-                if self.confirm_delete_all {
-                    self.shared.history.lock().unwrap().delete_all();
-                    self.confirm_delete_all = false;
-                    self.say("Clipboard history cleared (pinned entries kept)");
-                    return;
-                }
                 if let Some(e) = self.clipboard_items().get(index).cloned() {
                     let primary = self.shared.history.lock().unwrap().settings.primary_action;
                     let paste = (primary == PrimaryAction::Paste) != alternate;
@@ -297,12 +343,35 @@ impl App {
                 h.set_settings(chosen);
             }
             View::Preferences => self.choose_preference(index),
+            View::Files => {
+                if let Some(f) = self.file_items().get(index).cloned() {
+                    self.open_file(&f, alternate);
+                }
+            }
+        }
+    }
+
+    /// ↩ copies a calculator or conversion answer; ⌘↩ pastes it and leaves the clipboard as it was.
+    fn use_answer(&mut self, answer: &str, paste: bool) {
+        if paste {
+            self.paste_text(answer);
+        } else {
+            self.put_text(answer, false);
         }
     }
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
         if self.recording_hotkey {
             self.record_hotkey(ctx);
+            return;
+        }
+        if self.editing_keyword.is_some() {
+            let k = Keys::read(ctx, false);
+            if k.esc {
+                self.cancel_keyword();
+            } else if k.enter {
+                self.commit_keyword();
+            }
             return;
         }
         let count = self.item_count();
@@ -315,8 +384,8 @@ impl App {
         }
         self.list.clamp(count);
         if k.esc {
-            if self.confirm_delete_all {
-                self.confirm_delete_all = false;
+            if self.confirm.is_some() {
+                self.confirm = None;
             } else if self.view != View::Root {
                 self.go(View::Root);
             } else {
@@ -342,7 +411,7 @@ impl App {
                 }
             }
             if k.delete_all {
-                self.confirm_delete_all = true;
+                self.confirm = Some(Confirm::DeleteAll);
             }
         }
     }
@@ -353,12 +422,19 @@ impl App {
         let (header, body, footer) = chrome::layout(ui.max_rect());
 
         let focus = self.shared.visible.load(Ordering::SeqCst);
-        if chrome::header(ui, header, self.view != View::Root, &mut self.query, self.view.hint(), focus) {
+        let hint = match self.editing_keyword {
+            Some(n) => prefs::view::keyword_hint(&self.prefs, n),
+            None => self.view.hint().to_string(),
+        };
+        if chrome::header(ui, header, self.view != View::Root, &mut self.query, &hint, focus) {
             self.go(View::Root);
         }
         if self.query != self.last_query {
             self.last_query = self.query.clone();
-            self.list = ListState::top();
+            // While a keyword is typed, the row being edited stays selected.
+            if self.editing_keyword.is_none() {
+                self.list = ListState::top();
+            }
         }
 
         let mut body_ui = ui.new_child(UiBuilder::new().max_rect(body).layout(Layout::top_down(Align::Min)));
@@ -386,8 +462,18 @@ impl App {
                 settings_view::draw(&mut body_ui, &mut self.list, &current)
             }
             View::Preferences => {
-                let state = prefs::view::State { launch_at_login: self.launch_at_login, recording: self.recording_hotkey };
+                let state = prefs::view::State {
+                    launch_at_login: self.launch_at_login,
+                    recording: self.recording_hotkey,
+                    editing_keyword: self.editing_keyword.map(|n| (n, self.query.trim())),
+                };
                 prefs::view::draw(&mut body_ui, &mut self.list, &self.prefs, &state)
+            }
+            View::Files => {
+                let items = self.file_items();
+                let indexing = self.shared.files.lock().unwrap().is_empty_and_indexing();
+                let searching = !self.query.trim().is_empty();
+                files::view::draw(&mut body_ui, &mut self.list, &items, searching, indexing, &mut self.icons)
             }
         };
         self.list.scroll_to_selected = false;
@@ -404,8 +490,17 @@ impl App {
         if self.recording_hotkey {
             return Status::Alert("Type the new shortcut, esc to cancel".into());
         }
-        if self.confirm_delete_all {
-            return Status::Alert("Delete all unpinned entries? ↩ to confirm, esc to cancel".into());
+        match self.confirm {
+            Some(Confirm::DeleteAll) => {
+                return Status::Alert("Delete all unpinned entries? ↩ to confirm, esc to cancel".into())
+            }
+            Some(Confirm::EmptyTrash) => {
+                return Status::Alert("Empty the Trash? This can't be undone. ↩ to confirm, esc to cancel".into())
+            }
+            None => {}
+        }
+        if self.editing_keyword.is_some() && self.toast.is_none() {
+            return Status::Alert("Type the new keyword, ↩ to save, esc to cancel".into());
         }
         if let Some((t, _)) = &self.toast {
             return Status::Message(t.clone());
@@ -422,6 +517,14 @@ impl App {
             View::Cases => "Change Case".to_string(),
             View::Settings => "Clipboard Settings".to_string(),
             View::Preferences => "Beamstream Settings".to_string(),
+            View::Files => {
+                let index = self.shared.files.lock().unwrap();
+                if index.is_empty_and_indexing() {
+                    "Search Files  ·  indexing…".to_string()
+                } else {
+                    format!("Search Files  ·  {} items indexed", index.len())
+                }
+            }
         })
     }
 
@@ -436,7 +539,12 @@ impl App {
             }
             View::Cases => change_case::view::shortcuts(target),
             View::Settings => settings_view::shortcuts(),
-            View::Preferences => prefs::view::shortcuts(CHOICES.get(self.list.selected).copied(), self.recording_hotkey),
+            View::Preferences => prefs::view::shortcuts(
+                choices(&self.prefs).get(self.list.selected).copied(),
+                self.recording_hotkey,
+                self.editing_keyword.is_some(),
+            ),
+            View::Files => files::view::shortcuts(self.file_items().get(self.list.selected)),
         }
     }
 }

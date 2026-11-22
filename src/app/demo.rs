@@ -1,6 +1,7 @@
 //! Sample content for screenshot runs, kept in memory only.
 
 use crate::features::clipboard::History;
+use crate::features::files::{self, File};
 
 pub const SELECTION: &str = "the quick brown fox";
 pub const FRONT_APP: &str = "TextEdit";
@@ -18,4 +19,17 @@ pub fn fill(history: &mut History) {
     ] {
         history.add(text.to_string(), Some(app.to_string()));
     }
+}
+
+/// A few files under the home folder, instead of indexing the real one.
+pub fn fill_files(index: &mut files::Index) {
+    let home = dirs::home_dir().unwrap_or_default();
+    let files = [
+        ("Documents/Projets/beamstream", true, 50),
+        ("Documents/Projets/beamstream/README.md", false, 40),
+        ("Documents/Quarterly Report.pdf", false, 30),
+        ("Downloads/report-draft.docx", false, 20),
+        ("Desktop/Screenshot 2026-11-20.png", false, 10),
+    ];
+    index.set_files(files.into_iter().map(|(p, dir, m)| File::new(home.join(p), dir, m)).collect());
 }

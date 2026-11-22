@@ -2,6 +2,8 @@
 
 use crate::features::apps::Catalog;
 use crate::features::clipboard::History;
+use crate::features::convert::Rates;
+use crate::features::files;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicIsize};
 use std::sync::Mutex;
@@ -20,6 +22,8 @@ pub struct Summon {
 pub struct Shared {
     pub history: Mutex<History>,
     pub apps: Mutex<Catalog>,
+    pub files: Mutex<files::Index>,
+    pub rates: Mutex<Rates>,
     pub summon: Mutex<Summon>,
     pub visible: AtomicBool,
     /// Pasteboard change count of our own last write.
@@ -31,10 +35,12 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(history: History, apps: Catalog) -> Shared {
+    pub fn new(history: History, apps: Catalog, rates: Rates) -> Shared {
         Shared {
             history: Mutex::new(history),
             apps: Mutex::new(apps),
+            files: Mutex::new(files::Index::default()),
+            rates: Mutex::new(rates),
             summon: Mutex::new(Summon::default()),
             visible: AtomicBool::new(true),
             own_change: AtomicIsize::new(-1),

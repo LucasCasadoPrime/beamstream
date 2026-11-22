@@ -1,7 +1,8 @@
-//! Beamstream Settings actions: changing the launcher hotkey and opening at login.
+//! Beamstream Settings actions: the launcher hotkey, opening at login and search keywords.
 
 use super::{keys, App};
-use crate::features::preferences::{Choice, Hotkey, LaunchAtLogin, CHOICES};
+use crate::features::preferences::{choices, Choice, Hotkey, LaunchAtLogin, Preferences};
+use crate::features::web;
 use crate::platform::hotkeys::Shortcut;
 use eframe::egui;
 
@@ -20,10 +21,74 @@ impl App {
     }
 
     pub(super) fn choose_preference(&mut self, index: usize) {
-        match CHOICES.get(index) {
+        match choices(&self.prefs).get(index) {
             Some(Choice::Hotkey) => self.start_recording(),
             Some(Choice::LaunchAtLogin) => self.toggle_launch_at_login(),
+            Some(&Choice::Engine(n)) => {
+                // The new keyword is typed in the search field.
+                self.query.clear();
+                self.last_query.clear();
+                self.editing_keyword = Some(n);
+            }
+            Some(Choice::EditEngines) => self.edit_preferences_file(),
             None => {}
+        }
+    }
+
+    /// Saves the keyword typed in the search field for the engine being edited.
+    pub(super) fn commit_keyword(&mut self) {
+        let Some(n) = self.editing_keyword else { return };
+        let keyword = self.query.trim().to_lowercase();
+        if let Some(problem) = web::keyword_problem(&keyword, &self.prefs.search_engines, n) {
+            self.say(problem);
+            return;
+        }
+        let engine = &mut self.prefs.search_engines[n];
+        engine.keyword = keyword;
+        let message = format!("Type “{} …” to search {}", engine.keyword, engine.name);
+        self.save_preferences();
+        self.cancel_keyword();
+        self.say(message);
+    }
+
+    pub(super) fn cancel_keyword(&mut self) {
+        if self.editing_keyword.take().is_some() {
+            self.query.clear();
+            self.last_query.clear();
+        }
+    }
+
+    /// Opens preferences.json in the default text editor; changes are picked up when Beamstream next opens.
+    fn edit_preferences_file(&mut self) {
+        self.save_preferences();
+        #[cfg(target_os = "macos")]
+        if let Some(path) = Preferences::path() {
+            let _ = std::process::Command::new("open").arg("-t").arg(path).spawn();
+            self.hide();
+        }
+    }
+
+    /// Takes in edits made to preferences.json while Beamstream was hidden.
+    pub(super) fn reload_preferences(&mut self) {
+        if self.screenshot.is_some() {
+            return;
+        }
+        let Some(loaded) = Preferences::read() else {
+            if Preferences::path().is_some_and(|p| p.exists()) {
+                self.say("preferences.json has a mistake; the previous settings are kept");
+            }
+            return;
+        };
+        let hotkey_changed = loaded.hotkey != self.prefs.hotkey;
+        self.prefs = loaded;
+        if hotkey_changed {
+            self.apply_hotkeys();
+        }
+    }
+
+    fn save_preferences(&self) {
+        if self.screenshot.is_none() {
+            self.prefs.save();
         }
     }
 
@@ -65,9 +130,7 @@ impl App {
             return;
         }
         self.prefs.hotkey = hotkey;
-        if self.screenshot.is_none() {
-            self.prefs.save();
-        }
+        self.save_preferences();
         self.recording_hotkey = false;
         self.apply_hotkeys();
         if self.hotkey_note.is_none() {

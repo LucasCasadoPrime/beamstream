@@ -32,6 +32,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key><string>Beamstream asks Finder and System Events to empty the Trash, eject disks and switch dark mode.</string>
 </dict>
 </plist>
 EOF

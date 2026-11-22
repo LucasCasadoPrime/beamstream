@@ -1,4 +1,4 @@
-//! App icons, rendered one at a time on a worker thread and kept as textures.
+//! App and file icons, rendered one at a time on a worker thread and kept as textures.
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureId, TextureOptions};
 use std::collections::{HashMap, HashSet};
@@ -10,21 +10,22 @@ const SIZE: usize = 64;
 
 pub struct Icons {
     /// Finished renders; None when the icon could not be read.
-    textures: HashMap<PathBuf, Option<TextureHandle>>,
-    pending: HashSet<PathBuf>,
-    requests: Sender<PathBuf>,
-    results: Receiver<(PathBuf, Option<ColorImage>)>,
+    /// By key: a bundle's path, or a name shared by files of one type.
+    textures: HashMap<String, Option<TextureHandle>>,
+    pending: HashSet<String>,
+    requests: Sender<(String, PathBuf)>,
+    results: Receiver<(String, Option<ColorImage>)>,
 }
 
 impl Icons {
     pub fn new(ctx: &egui::Context) -> Icons {
-        let (requests, todo) = channel::<PathBuf>();
+        let (requests, todo) = channel::<(String, PathBuf)>();
         let (done, results) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            for path in todo {
+            for (key, path) in todo {
                 let image = render(&path);
-                if done.send((path, image)).is_err() {
+                if done.send((key, image)).is_err() {
                     break;
                 }
                 ctx.request_repaint();
@@ -35,16 +36,22 @@ impl Icons {
 
     /// The icon of the bundle at `path`, or None while it is being rendered.
     pub fn get(&mut self, ctx: &egui::Context, path: &Path) -> Option<TextureId> {
-        while let Ok((p, image)) = self.results.try_recv() {
-            self.pending.remove(&p);
-            let texture = image.map(|img| ctx.load_texture(p.to_string_lossy(), img, TextureOptions::LINEAR));
-            self.textures.insert(p, texture);
+        self.get_shared(ctx, &path.to_string_lossy(), path)
+    }
+
+    /// The icon stored under `key`, rendered from `path` the first time, so that files of one
+    /// type can share a single texture. None while it is being rendered.
+    pub fn get_shared(&mut self, ctx: &egui::Context, key: &str, path: &Path) -> Option<TextureId> {
+        while let Ok((k, image)) = self.results.try_recv() {
+            self.pending.remove(&k);
+            let texture = image.map(|img| ctx.load_texture(k.as_str(), img, TextureOptions::LINEAR));
+            self.textures.insert(k, texture);
         }
-        if let Some(texture) = self.textures.get(path) {
+        if let Some(texture) = self.textures.get(key) {
             return texture.as_ref().map(|t| t.id());
         }
-        if self.pending.insert(path.to_path_buf()) {
-            let _ = self.requests.send(path.to_path_buf());
+        if self.pending.insert(key.to_string()) {
+            let _ = self.requests.send((key.to_string(), path.to_path_buf()));
         }
         None
     }

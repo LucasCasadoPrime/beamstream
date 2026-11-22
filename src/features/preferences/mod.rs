@@ -5,7 +5,9 @@ pub mod view;
 
 pub use hotkey::Hotkey;
 
+use super::web::{self, Engine};
 use crate::storage;
+use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 const FILE: &str = "preferences.json";
@@ -14,17 +16,29 @@ const FILE: &str = "preferences.json";
 #[serde(default)]
 pub struct Preferences {
     pub hotkey: Hotkey,
+    /// Searched by typing their keyword first; added or removed by editing preferences.json.
+    pub search_engines: Vec<Engine>,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Preferences { hotkey: Hotkey::command_space() }
+        Preferences { hotkey: Hotkey::command_space(), search_engines: web::default_engines() }
     }
 }
 
 impl Preferences {
     pub fn load() -> Preferences {
-        storage::dir().and_then(|d| storage::read(&d, FILE)).unwrap_or_default()
+        Preferences::read().unwrap_or_default()
+    }
+
+    /// The saved preferences; None when there are none yet or the file can't be parsed.
+    pub fn read() -> Option<Preferences> {
+        storage::dir().and_then(|d| storage::read(&d, FILE))
+    }
+
+    /// The saved file, opened in a text editor to add or remove search engines.
+    pub fn path() -> Option<PathBuf> {
+        storage::dir().map(|d| d.join(FILE))
     }
 
     pub fn save(&self) {
@@ -53,14 +67,24 @@ pub enum LaunchAtLogin {
     Unavailable,
 }
 
-/// Rows of the settings list, in order.
+/// Rows of the settings list.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Choice {
     Hotkey,
     LaunchAtLogin,
+    /// The search engine at this index: changes its keyword.
+    Engine(usize),
+    /// Opens preferences.json to add or remove engines.
+    EditEngines,
 }
 
-pub const CHOICES: [Choice; 2] = [Choice::Hotkey, Choice::LaunchAtLogin];
+/// The settings rows, in order.
+pub fn choices(prefs: &Preferences) -> Vec<Choice> {
+    let mut rows = vec![Choice::Hotkey, Choice::LaunchAtLogin];
+    rows.extend((0..prefs.search_engines.len()).map(Choice::Engine));
+    rows.push(Choice::EditEngines);
+    rows
+}
 
 #[cfg(test)]
 mod tests {

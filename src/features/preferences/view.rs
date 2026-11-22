@@ -1,6 +1,7 @@
 //! The Beamstream Settings list.
 
-use super::{Choice, LaunchAtLogin, Preferences, CHOICES};
+use super::{choices, Choice, LaunchAtLogin, Preferences};
+use crate::features::web;
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::GRAY_ICON;
 use crate::ui::widgets::{self, Icon, ListState};
@@ -12,18 +13,26 @@ const HOTKEY_ICON: Icon = Icon::Glyph(Color32::from_rgb(170, 110, 255), "K");
 const LOGIN_ICON: Icon = Icon::Glyph(Color32::from_rgb(80, 190, 120), "↑");
 
 /// What the rows show besides the saved preferences.
-pub struct State {
+pub struct State<'a> {
     pub launch_at_login: LaunchAtLogin,
     /// Waiting for the new hotkey to be typed.
     pub recording: bool,
+    /// The engine whose new keyword is being typed in the search field, and what was typed so far.
+    pub editing_keyword: Option<(usize, &'a str)>,
 }
 
-/// Draws the settings; row indices match `CHOICES`. Returns the clicked row.
+/// The search field's hint while a keyword is being typed.
+pub fn keyword_hint(prefs: &Preferences, index: usize) -> String {
+    let name = prefs.search_engines.get(index).map_or("", |e| e.name.as_str());
+    format!("New keyword for {name}")
+}
+
+/// Draws the settings; row indices match `choices`. Returns the clicked row.
 pub fn draw(ui: &mut egui::Ui, list: &mut ListState, prefs: &Preferences, state: &State) -> Option<usize> {
     let mut clicked = None;
     egui::ScrollArea::vertical().id_salt("preferences").auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        for (i, choice) in CHOICES.iter().enumerate() {
+        for (i, choice) in choices(prefs).into_iter().enumerate() {
             let resp = match choice {
                 Choice::Hotkey => {
                     widgets::section(ui, "Hotkey");
@@ -40,6 +49,20 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, prefs: &Preferences, state:
                     };
                     widgets::row(ui, list, i, LOGIN_ICON, "Launch at Login", "Start Beamstream when you log in", status)
                 }
+                Choice::Engine(n) => {
+                    if n == 0 {
+                        widgets::section(ui, "Web Search  ·  type the keyword, then what to search");
+                    }
+                    let engine = &prefs.search_engines[n];
+                    let keyword = match state.editing_keyword {
+                        Some((editing, typed)) if editing == n => format!("{typed}…"),
+                        _ => engine.keyword.clone(),
+                    };
+                    widgets::row(ui, list, i, web::view::ICON, &engine.name, engine.site(), &keyword)
+                }
+                Choice::EditEngines => {
+                    widgets::row(ui, list, i, ICON, "Add or Remove Search Engines", "Edit preferences.json", "")
+                }
             };
             if resp.clicked() {
                 clicked = Some(i);
@@ -49,11 +72,14 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, prefs: &Preferences, state:
     clicked
 }
 
-pub fn shortcuts(choice: Option<Choice>, recording: bool) -> Vec<Shortcut> {
+pub fn shortcuts(choice: Option<Choice>, recording: bool, editing_keyword: bool) -> Vec<Shortcut> {
     match choice {
         _ if recording => vec![("Cancel".into(), "esc")],
+        _ if editing_keyword => vec![("Save Keyword".into(), "↩"), ("Cancel".into(), "esc")],
         Some(Choice::Hotkey) => vec![("Change Hotkey".into(), "↩")],
         Some(Choice::LaunchAtLogin) => vec![("Turn On or Off".into(), "↩")],
+        Some(Choice::Engine(_)) => vec![("Change Keyword".into(), "↩")],
+        Some(Choice::EditEngines) => vec![("Open in Text Editor".into(), "↩")],
         None => vec![],
     }
 }
