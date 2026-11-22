@@ -1,0 +1,81 @@
+//! State shared between the UI and the background threads (hotkey, tray, clipboard watcher).
+
+use crate::features::clipboard::History;
+use std::sync::atomic::{AtomicBool, AtomicIsize};
+use std::sync::Mutex;
+
+/// What the hotkey saw when it opened the window: the app that was in front and its selected text.
+#[derive(Default)]
+pub struct Summon {
+    pub generation: u64,
+    pub selection: Option<String>,
+    pub prev_app: Option<String>,
+}
+
+pub struct Shared {
+    pub history: Mutex<History>,
+    pub summon: Mutex<Summon>,
+    pub visible: AtomicBool,
+    /// Pasteboard change count of our own last write.
+    pub own_change: AtomicIsize,
+    /// A message for the footer, sent from a background thread.
+    pub toast: Mutex<Option<String>>,
+}
+
+impl Shared {
+    pub fn new(history: History) -> Shared {
+        Shared {
+            history: Mutex::new(history),
+            summon: Mutex::new(Summon::default()),
+            visible: AtomicBool::new(true),
+            own_change: AtomicIsize::new(-1),
+            toast: Mutex::new(None),
+        }
+    }
+
+    pub fn notify(&self, text: impl Into<String>) {
+        *self.toast.lock().unwrap() = Some(text.into());
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod summon {
+    use super::Shared;
+    use crate::platform;
+    use eframe::egui;
+    use objc2::MainThreadMarker;
+    use std::sync::atomic::Ordering;
+
+    impl Shared {
+        /// Shows the launcher, remembering what was in front so the UI starts fresh at the root.
+        pub fn open(&self, ctx: &egui::Context, mtm: MainThreadMarker, prev_app: Option<String>, selection: Option<String>) {
+            {
+                let mut s = self.summon.lock().unwrap();
+                s.generation += 1;
+                s.prev_app = prev_app;
+                s.selection = selection;
+            }
+            self.visible.store(true, Ordering::SeqCst);
+            platform::show_app(mtm);
+            ctx.request_repaint();
+        }
+
+        /// Hotkey pressed: hide if we are in front, otherwise capture the app in front
+        /// and its selected text, then show the launcher.
+        pub fn toggle(&self, ctx: &egui::Context, mtm: MainThreadMarker) {
+            let our_pid = std::process::id() as i32;
+            let front = platform::frontmost_app();
+            let we_are_front = front.as_ref().map(|f| f.1 == our_pid).unwrap_or(false);
+            if self.visible.load(Ordering::SeqCst) && we_are_front {
+                self.visible.store(false, Ordering::SeqCst);
+                platform::hide_app(mtm);
+                return;
+            }
+            let (prev_app, selection) = match front {
+                Some((name, pid)) if pid != our_pid => (Some(name), platform::selected_text_ax()),
+                _ => (None, None),
+            };
+            self.open(ctx, mtm, prev_app, selection);
+        }
+    }
+}

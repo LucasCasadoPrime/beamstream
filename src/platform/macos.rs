@@ -13,6 +13,12 @@ use objc2_foundation::NSString;
 use std::ffi::c_void;
 use std::time::Duration;
 
+/// Accessibility messaging timeout when reading the selected text.
+const AX_TIMEOUT_SECS: f32 = 0.3;
+/// Copy fallback: wait step and number of tries after pressing ⌘C.
+const COPY_WAIT_STEP_MS: u64 = 20;
+const COPY_WAIT_TRIES: u32 = 15;
+
 type AXUIElementRef = *const c_void;
 
 #[link(name = "ApplicationServices", kind = "framework")]
@@ -128,10 +134,10 @@ pub fn selected_text_ax() -> Option<String> {
     }
     unsafe {
         let system = AXUIElementCreateSystemWide();
-        AXUIElementSetMessagingTimeout(system, crate::AX_TIMEOUT_SECS);
+        AXUIElementSetMessagingTimeout(system, AX_TIMEOUT_SECS);
         let focused = match copy_attr(system, "AXFocusedApplication") {
             Some(app) => {
-                AXUIElementSetMessagingTimeout(app, crate::AX_TIMEOUT_SECS);
+                AXUIElementSetMessagingTimeout(app, AX_TIMEOUT_SECS);
                 let el = copy_attr(app, "AXFocusedUIElement");
                 CFRelease(app);
                 el
@@ -160,8 +166,8 @@ pub fn selected_text_ax() -> Option<String> {
 pub fn selected_text_by_copy() -> Option<String> {
     let before = change_count();
     send_key_with_command(KEY_C);
-    for _ in 0..crate::COPY_WAIT_TRIES {
-        std::thread::sleep(Duration::from_millis(crate::COPY_WAIT_STEP_MS));
+    for _ in 0..COPY_WAIT_TRIES {
+        std::thread::sleep(Duration::from_millis(COPY_WAIT_STEP_MS));
         if change_count() != before {
             return read_clipboard().text.filter(|t| !t.is_empty());
         }

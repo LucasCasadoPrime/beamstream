@@ -1,0 +1,10 @@
+//! Operating system glue. Only macOS is supported; the rest of the app calls through here.
+
+pub mod hotkeys;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub mod tray;
+
+#[cfg(target_os = "macos")]
+pub use macos::*;

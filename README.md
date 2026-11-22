@@ -21,6 +21,26 @@ cargo build --release
 
 Requires macOS and a recent stable Rust toolchain.
 
+## Code layout
+
+```
+src/
+├── main.rs        window options and startup
+├── app/           ties everything together: UI state, routing, keyboard, side effects
+├── features/      one folder per feature: logic in mod.rs and model files, drawing in view.rs
+│   ├── launcher/      root search and commands
+│   ├── clipboard/     history, settings, JSON store, pasteboard watcher
+│   ├── change_case/
+│   └── calculator/
+├── ui/            shared display pieces: theme, list widgets, header and footer
+├── platform/      macOS glue: pasteboard, Accessibility, hotkeys, menu bar icon
+└── text.rs        search matching and one-line previews
+```
+
+Views only read data and return the clicked row; they never change state or call the OS.
+`cargo run -- --screenshot out.png --view clipboard` renders a view to a PNG (root, clipboard,
+cases, settings) with sample content, without touching the saved history.
+
 ## Permissions
 
 - **Accessibility** (System Settings › Privacy & Security › Accessibility): needed to read the
