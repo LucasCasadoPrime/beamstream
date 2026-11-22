@@ -6,7 +6,7 @@ use crate::ui::chrome::Shortcut;
 use crate::ui::widgets::{self, Icon, ListState};
 use eframe::egui::{self, Color32};
 
-pub const ICON: Icon = (Color32::from_rgb(88, 150, 255), "Aa");
+pub const ICON: Icon = Icon::Glyph(Color32::from_rgb(88, 150, 255), "Aa");
 pub const HINT: &str = "Search case styles...";
 
 /// Draws the case styles with a preview of the selected text. Returns the clicked row.

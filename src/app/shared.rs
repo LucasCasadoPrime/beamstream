@@ -1,5 +1,6 @@
 //! State shared between the UI and the background threads (hotkey, tray, clipboard watcher).
 
+use crate::features::apps::Catalog;
 use crate::features::clipboard::History;
 use std::sync::atomic::{AtomicBool, AtomicIsize};
 use std::sync::Mutex;
@@ -14,6 +15,7 @@ pub struct Summon {
 
 pub struct Shared {
     pub history: Mutex<History>,
+    pub apps: Mutex<Catalog>,
     pub summon: Mutex<Summon>,
     pub visible: AtomicBool,
     /// Pasteboard change count of our own last write.
@@ -23,9 +25,10 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn new(history: History) -> Shared {
+    pub fn new(history: History, apps: Catalog) -> Shared {
         Shared {
             history: Mutex::new(history),
+            apps: Mutex::new(apps),
             summon: Mutex::new(Summon::default()),
             visible: AtomicBool::new(true),
             own_change: AtomicIsize::new(-1),

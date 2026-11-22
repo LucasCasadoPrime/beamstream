@@ -3,8 +3,13 @@
 use super::theme::{HOVERED, ROW_H, SELECTED, SUBTEXT, TEXT};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, FontId, Rect, Sense};
 
-/// A row icon: background color and the glyph drawn on it.
-pub type Icon = (Color32, &'static str);
+#[derive(Clone, Copy)]
+pub enum Icon {
+    /// A colored square with a glyph on it.
+    Glyph(Color32, &'static str),
+    /// A picture, such as an app icon.
+    Image(egui::TextureId),
+}
 
 /// Which row of the current list is selected, and whether to scroll it into view.
 #[derive(Default)]
@@ -69,9 +74,20 @@ pub fn row(
     } else if resp.hovered() {
         p.rect_filled(inner, CornerRadius::same(8), HOVERED);
     }
-    let icon_rect = Rect::from_center_size(pos2(inner.min.x + 20.0, inner.center().y), vec2(20.0, 20.0));
-    p.rect_filled(icon_rect, CornerRadius::same(5), icon.0);
-    p.text(icon_rect.center(), Align2::CENTER_CENTER, icon.1, FontId::proportional(10.5), Color32::WHITE);
+    let icon_center = pos2(inner.min.x + 20.0, inner.center().y);
+    let icon_rect = Rect::from_center_size(icon_center, vec2(20.0, 20.0));
+    match icon {
+        Icon::Glyph(color, glyph) => {
+            p.rect_filled(icon_rect, CornerRadius::same(5), color);
+            p.text(icon_rect.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(10.5), Color32::WHITE);
+        }
+        Icon::Image(texture) => {
+            // App icons carry their own margin, so they are drawn a little larger.
+            let image_rect = Rect::from_center_size(icon_center, vec2(24.0, 24.0));
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            p.image(texture, image_rect, uv, Color32::WHITE);
+        }
+    }
 
     let accessory_w = if accessory.is_empty() {
         0.0

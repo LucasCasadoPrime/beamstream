@@ -2,8 +2,16 @@
 
 use eframe::egui;
 
-/// Frames to render first, so fonts and layout have settled.
+/// Frames to render first, so fonts, layout and app icons have settled.
 const WARMUP_FRAMES: u32 = 120;
+
+/// `--screenshot <path> [--view <name>] [--query <text>]`.
+pub struct Request {
+    pub path: String,
+    pub view: Option<String>,
+    /// Typed into the search field before the picture is taken.
+    pub query: Option<String>,
+}
 
 pub struct Run {
     path: String,

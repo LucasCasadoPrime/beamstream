@@ -1,7 +1,8 @@
-//! The root list, grouped into Calculator, Commands (or Results) and Change Case.
+//! The root list, grouped into Calculator, Applications, Commands (or Results) and Change Case.
 
 use super::{Command, RootItem};
-use crate::features::{calculator, change_case};
+use crate::features::apps::icons::Icons;
+use crate::features::{apps, calculator, change_case};
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::{ACCENT, GRAY_ICON};
 use crate::ui::widgets::{self, Icon, ListState};
@@ -11,30 +12,31 @@ pub const HINT: &str = "Search for commands...";
 
 fn icon(c: Command) -> Icon {
     match c {
-        Command::ClipboardHistory => (ACCENT, "C"),
+        Command::ClipboardHistory => Icon::Glyph(ACCENT, "C"),
         Command::ChangeCase => change_case::view::ICON,
-        Command::ClipboardSettings => (GRAY_ICON, "S"),
-        Command::HotkeySetup => (Color32::from_rgb(170, 110, 255), "K"),
-        Command::Accessibility => (Color32::from_rgb(255, 176, 50), "!"),
-        Command::Quit => (Color32::from_rgb(90, 90, 96), "Q"),
+        Command::ClipboardSettings => Icon::Glyph(GRAY_ICON, "S"),
+        Command::HotkeySetup => Icon::Glyph(Color32::from_rgb(170, 110, 255), "K"),
+        Command::Accessibility => Icon::Glyph(Color32::from_rgb(255, 176, 50), "!"),
+        Command::Quit => Icon::Glyph(Color32::from_rgb(90, 90, 96), "Q"),
     }
 }
 
-/// Draws the root items. `answer` is the calculator's result for `query`, if any.
-/// Returns the clicked row.
-pub fn draw(
-    ui: &mut egui::Ui,
-    list: &mut ListState,
-    items: &[RootItem],
-    query: &str,
-    answer: Option<&str>,
-    selection: Option<&str>,
-) -> Option<usize> {
+/// What the root rows show besides the items themselves.
+pub struct Context<'a> {
+    pub query: &'a str,
+    /// The calculator's result for the query, if any.
+    pub answer: Option<&'a str>,
+    /// Text selected in the app in front, previewed in case styles.
+    pub selection: Option<&'a str>,
+}
+
+/// Draws the root items. Returns the clicked row.
+pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Context, icons: &mut Icons) -> Option<usize> {
     if items.is_empty() {
         widgets::empty(ui, "No results");
         return None;
     }
-    let expression = query.trim();
+    let expression = cx.query.trim();
     let mut clicked = None;
     egui::ScrollArea::vertical().id_salt("root").auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -42,6 +44,7 @@ pub fn draw(
         for (i, item) in items.iter().enumerate() {
             let section = match item {
                 RootItem::Calc => "Calculator",
+                RootItem::App(_) => "Applications",
                 RootItem::Command(_) if expression.is_empty() => "Commands",
                 RootItem::Command(_) => "Results",
                 RootItem::Case(_) => "Change Case",
@@ -50,10 +53,14 @@ pub fn draw(
                 widgets::section(ui, section);
                 last_section = section;
             }
-            let resp = match *item {
-                RootItem::Calc => calculator::view::row(ui, list, i, answer.unwrap_or_default(), expression),
-                RootItem::Command(c) => widgets::row(ui, list, i, icon(c), c.title(), c.subtitle(), "Command"),
-                RootItem::Case(c) => change_case::view::root_row(ui, list, i, c, selection),
+            let resp = match item {
+                RootItem::Calc => calculator::view::row(ui, list, i, cx.answer.unwrap_or_default(), expression),
+                RootItem::App(a) => {
+                    let texture = icons.get(ui.ctx(), &a.path);
+                    apps::view::row(ui, list, i, a, texture)
+                }
+                RootItem::Command(c) => widgets::row(ui, list, i, icon(*c), c.title(), c.subtitle(), "Command"),
+                RootItem::Case(c) => change_case::view::root_row(ui, list, i, *c, cx.selection),
             };
             if resp.clicked() {
                 clicked = Some(i);
@@ -66,6 +73,7 @@ pub fn draw(
 pub fn shortcuts(item: Option<&RootItem>, target: &str) -> Vec<Shortcut> {
     match item {
         Some(RootItem::Calc) => calculator::view::shortcuts(target),
+        Some(RootItem::App(_)) => apps::view::shortcuts(),
         Some(RootItem::Case(_)) => change_case::view::root_shortcuts(),
         Some(RootItem::Command(_)) => vec![("Open Command".into(), "↩")],
         None => vec![],

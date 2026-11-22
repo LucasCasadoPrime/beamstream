@@ -1,5 +1,7 @@
 //! Operating system glue. Only macOS is supported; the rest of the app calls through here.
 
+#[cfg(target_os = "macos")]
+pub mod apps;
 pub mod hotkeys;
 #[cfg(target_os = "macos")]
 mod macos;

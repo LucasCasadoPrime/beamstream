@@ -2,8 +2,12 @@
 
 pub mod view;
 
+use super::apps::{App, Catalog};
 use super::{calculator, change_case, change_case::Case};
 use crate::text::matches;
+
+/// At most this many applications in the results, so commands stay in view.
+const MAX_APPS: usize = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
@@ -51,16 +55,18 @@ impl Command {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum RootItem {
     /// The search field holds arithmetic; its answer is computed from the query.
     Calc,
+    App(App),
     Command(Command),
     Case(Case),
 }
 
-/// What the root list shows for `query`. `ask_accessibility` adds the permission command.
-pub fn items(query: &str, ask_accessibility: bool) -> Vec<RootItem> {
+/// What the root list shows for `query`, in order: the calculator, applications, commands,
+/// case styles. `ask_accessibility` adds the permission command.
+pub fn items(query: &str, ask_accessibility: bool, apps: &Catalog) -> Vec<RootItem> {
     let mut commands = vec![Command::ClipboardHistory, Command::ChangeCase, Command::ClipboardSettings, Command::HotkeySetup];
     if ask_accessibility {
         commands.insert(2, Command::Accessibility);
@@ -72,6 +78,7 @@ pub fn items(query: &str, ask_accessibility: bool) -> Vec<RootItem> {
     if calculator::evaluate(q).is_some() {
         items.push(RootItem::Calc);
     }
+    items.extend(apps.search(q, MAX_APPS).into_iter().map(RootItem::App));
     items.extend(
         commands
             .into_iter()
@@ -90,10 +97,19 @@ mod tests {
 
     #[test]
     fn root_items_for_query() {
-        assert_eq!(items("", false).len(), 5);
-        assert_eq!(items("", true)[2], RootItem::Command(Command::Accessibility));
-        assert_eq!(items("2+2", false), [RootItem::Calc]);
-        assert_eq!(items("snake", false), [RootItem::Case(Case::Snake)]);
-        assert_eq!(items("quitter", false), [RootItem::Command(Command::Quit)]);
+        let none = Catalog::with_apps(Vec::new());
+        assert_eq!(items("", false, &none).len(), 5);
+        assert_eq!(items("", true, &none)[2], RootItem::Command(Command::Accessibility));
+        assert_eq!(items("2+2", false, &none), [RootItem::Calc]);
+        assert_eq!(items("snake", false, &none), [RootItem::Case(Case::Snake)]);
+        assert_eq!(items("quitter", false, &none), [RootItem::Command(Command::Quit)]);
+    }
+
+    #[test]
+    fn apps_come_before_commands() {
+        let quicktime = App { name: "QuickTime Player".into(), file_name: "QuickTime Player".into(), path: "/q.app".into() };
+        let apps = Catalog::with_apps(vec![quicktime.clone()]);
+        assert_eq!(items("", false, &apps).len(), 5);
+        assert_eq!(items("qui", false, &apps), [RootItem::App(quicktime), RootItem::Command(Command::Quit)]);
     }
 }

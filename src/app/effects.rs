@@ -2,6 +2,7 @@
 //! pasting into the app in front and converting its selected text.
 
 use super::App;
+use crate::features::apps;
 use crate::features::change_case::Case;
 use crate::features::clipboard::Entry;
 use std::sync::atomic::Ordering;
@@ -18,6 +19,20 @@ impl App {
         if let Some(mtm) = objc2::MainThreadMarker::new() {
             crate::platform::hide_app(mtm);
         }
+    }
+
+    /// Opens the application and counts the launch, or with `reveal` shows it in Finder.
+    pub(super) fn open_app(&mut self, app: &apps::App, reveal: bool) {
+        self.hide();
+        #[cfg(target_os = "macos")]
+        if reveal {
+            crate::platform::apps::reveal_in_finder(&app.path);
+        } else {
+            crate::platform::apps::open(&app.path);
+            self.shared.apps.lock().unwrap().record_launch(&app.path);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app, reveal);
     }
 
     /// Puts an entry back on the clipboard, then pastes it into the app in front (or only copies).

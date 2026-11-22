@@ -7,6 +7,9 @@ mod keys;
 mod screenshot;
 pub mod shared;
 
+pub use screenshot::Request as ScreenshotRequest;
+
+use crate::features::apps::{self, icons::Icons, Catalog};
 use crate::features::change_case::{self, Case};
 use crate::features::clipboard::{self, settings, settings_view, Entry, History, PrimaryAction};
 use crate::features::launcher::{self, Command, RootItem};
@@ -66,6 +69,7 @@ pub struct App {
     was_focused: bool,
     toast: Option<(String, Instant)>,
     confirm_delete_all: bool,
+    icons: Icons,
     screenshot: Option<screenshot::Run>,
     hotkey_note: Option<String>,
     _hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
@@ -74,14 +78,14 @@ pub struct App {
 }
 
 impl App {
-    /// With `screenshot`, nothing is saved and no hotkey or watcher runs; `start_view` picks the view.
-    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<String>, start_view: Option<String>) -> App {
+    /// With `screenshot`, nothing is saved, no hotkey or watcher runs, and sample content is shown.
+    pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<ScreenshotRequest>) -> App {
         fonts::setup(&cc.egui_ctx);
         theme::apply(&cc.egui_ctx);
 
         let persist = screenshot.is_none();
         let mut app = App {
-            shared: Arc::new(Shared::new(History::load(persist))),
+            shared: Arc::new(Shared::new(History::load(persist), Catalog::load(persist))),
             view: View::Root,
             query: String::new(),
             last_query: String::new(),
@@ -92,20 +96,25 @@ impl App {
             was_focused: false,
             toast: None,
             confirm_delete_all: false,
-            screenshot: screenshot.map(screenshot::Run::new),
+            icons: Icons::new(&cc.egui_ctx),
+            screenshot: None,
             hotkey_note: None,
             _hotkeys: None,
             #[cfg(target_os = "macos")]
             _tray: None,
         };
 
-        if persist {
-            app.start_background(&cc.egui_ctx);
-        } else if let Some(view) = start_view {
-            demo::fill(&mut app.shared.history.lock().unwrap());
-            app.selection = Some(demo::SELECTION.into());
-            app.prev_app = Some(demo::FRONT_APP.into());
-            app.view = View::from_arg(&view);
+        apps::index::refresh(app.shared.clone(), cc.egui_ctx.clone());
+        match screenshot {
+            None => app.start_background(&cc.egui_ctx),
+            Some(request) => {
+                demo::fill(&mut app.shared.history.lock().unwrap());
+                app.selection = Some(demo::SELECTION.into());
+                app.prev_app = Some(demo::FRONT_APP.into());
+                app.view = View::from_arg(request.view.as_deref().unwrap_or_default());
+                app.query = request.query.unwrap_or_default();
+                app.screenshot = Some(screenshot::Run::new(request.path));
+            }
         }
         app
     }
@@ -143,7 +152,8 @@ impl App {
     }
 
     /// Picks up what the hotkey captured when it last opened the window, and background messages.
-    fn sync_summon(&mut self) {
+    /// Each opening also rescans the applications, so newly installed ones show up.
+    fn sync_summon(&mut self, ctx: &egui::Context) {
         let summoned = {
             let s = self.shared.summon.lock().unwrap();
             (s.generation != self.seen_generation).then(|| (s.generation, s.selection.clone(), s.prev_app.clone()))
@@ -154,6 +164,7 @@ impl App {
             self.prev_app = prev_app;
             self.go(View::Root);
             self.confirm_delete_all = false;
+            apps::index::refresh(self.shared.clone(), ctx.clone());
         }
         let message = self.shared.toast.lock().unwrap().take();
         if let Some(t) = message {
@@ -179,7 +190,7 @@ impl App {
         let ask_accessibility = self.screenshot.is_none() && !crate::platform::accessibility_trusted(false);
         #[cfg(not(target_os = "macos"))]
         let ask_accessibility = false;
-        launcher::items(&self.query, ask_accessibility)
+        launcher::items(&self.query, ask_accessibility, &self.shared.apps.lock().unwrap())
     }
 
     fn clipboard_items(&self) -> Vec<Entry> {
@@ -226,7 +237,9 @@ impl App {
     fn activate(&mut self, alternate: bool) {
         let index = self.list.selected;
         match self.view {
-            View::Root => match self.root_items().get(index).copied() {
+            View::Root => match self.root_items().get(index).cloned() {
+                // ↩ opens the app, ⌘↩ shows it in Finder.
+                Some(RootItem::App(a)) => self.open_app(&a, alternate),
                 // ↩ copies the answer, ⌘↩ pastes it.
                 Some(RootItem::Calc) => {
                     if let Some(answer) = calculator::answer(&self.query) {
@@ -325,8 +338,12 @@ impl App {
             View::Root => {
                 let items = self.root_items();
                 let answer = calculator::answer(&self.query);
-                let selection = self.selection.clone();
-                launcher::view::draw(&mut body_ui, &mut self.list, &items, &self.query, answer.as_deref(), selection.as_deref())
+                let cx = launcher::view::Context {
+                    query: &self.query,
+                    answer: answer.as_deref(),
+                    selection: self.selection.as_deref(),
+                };
+                launcher::view::draw(&mut body_ui, &mut self.list, &items, &cx, &mut self.icons)
             }
             View::Clipboard => {
                 let items = self.clipboard_items();
@@ -393,7 +410,7 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.sync_summon();
+        self.sync_summon(ctx);
 
         // Hide when another app is clicked.
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(false);

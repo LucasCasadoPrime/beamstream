@@ -8,8 +8,8 @@ use crate::ui::widgets::{self, Icon, ListState};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, FontId, Layout, Rect, RichText, Stroke, UiBuilder};
 
 pub const HINT: &str = "Type to filter entries...";
-const PINNED_ICON: Icon = (ACCENT, "★");
-const TEXT_ICON: Icon = (Color32::from_rgb(98, 98, 104), "T");
+const PINNED_ICON: Icon = Icon::Glyph(ACCENT, "★");
+const TEXT_ICON: Icon = Icon::Glyph(Color32::from_rgb(98, 98, 104), "T");
 
 /// Draws the entries and the selected one's details. Returns the clicked row.
 pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[Entry], filtering: bool) -> Option<usize> {

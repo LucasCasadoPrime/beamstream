@@ -6,6 +6,7 @@
 mod app;
 mod features;
 mod platform;
+mod storage;
 mod text;
 mod ui;
 
@@ -15,8 +16,8 @@ use ui::theme::{WINDOW_H, WINDOW_W};
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let arg = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned());
-    let screenshot = arg("--screenshot");
-    let start_view = arg("--view");
+    let screenshot =
+        arg("--screenshot").map(|path| app::ScreenshotRequest { path, view: arg("--view"), query: arg("--query") });
     let quiet = screenshot.is_some();
 
     let mut viewport = egui::ViewportBuilder::default()
@@ -51,6 +52,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Beamstream",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot, start_view)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, screenshot)))),
     )
 }

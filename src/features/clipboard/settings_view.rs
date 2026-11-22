@@ -7,8 +7,8 @@ use crate::ui::widgets::{self, Icon, ListState};
 use eframe::egui;
 
 pub const HINT: &str = "Clipboard settings";
-const KEEP_ICON: Icon = (GRAY_ICON, "⏱");
-const ACTION_ICON: Icon = (ACCENT, "↩");
+const KEEP_ICON: Icon = Icon::Glyph(GRAY_ICON, "⏱");
+const ACTION_ICON: Icon = Icon::Glyph(ACCENT, "↩");
 const CHECKED: &str = "✓ Selected";
 
 /// Draws the choices; row indices match `settings::choose`. Returns the clicked row.
