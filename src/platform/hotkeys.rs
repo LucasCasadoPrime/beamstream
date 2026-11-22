@@ -1,22 +1,49 @@
-//! Global hotkeys that summon the launcher: ⌘Space, with ⌥Space as a backup.
+//! Global hotkeys that summon the launcher, registered with the system and changeable at runtime.
 
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use global_hotkey::hotkey::HotKey;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use std::str::FromStr;
 
-/// Registers both hotkeys and calls `on_press` on each press.
-/// Returns the manager, which must be kept alive, and a note when a key could not be registered.
-pub fn register(on_press: impl Fn() + Send + Sync + 'static) -> Result<(GlobalHotKeyManager, Option<String>), String> {
-    let manager = GlobalHotKeyManager::new().map_err(|e| format!("Hotkeys unavailable: {e}"))?;
-    let keys = [
-        (HotKey::new(Some(Modifiers::SUPER), Code::Space), "⌘ Space"),
-        (HotKey::new(Some(Modifiers::ALT), Code::Space), "⌥ Space"),
-    ];
-    let failed: Vec<&str> = keys.iter().filter(|(k, _)| manager.register(*k).is_err()).map(|(_, name)| *name).collect();
-    let note = (!failed.is_empty()).then(|| format!("Could not register {}", failed.join(" and ")));
-    GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
-        if ev.state == HotKeyState::Pressed {
-            on_press();
+/// A shortcut to register: its spec as global-hotkey parses it ("super+Space") and its label ("⌘ Space").
+pub struct Shortcut {
+    pub spec: String,
+    pub label: String,
+}
+
+pub struct Hotkeys {
+    manager: GlobalHotKeyManager,
+    active: Vec<HotKey>,
+}
+
+impl Hotkeys {
+    /// Starts listening; `on_press` runs for each press of any registered shortcut.
+    pub fn new(on_press: impl Fn() + Send + Sync + 'static) -> Result<Hotkeys, String> {
+        let manager = GlobalHotKeyManager::new().map_err(|e| format!("Hotkeys unavailable: {e}"))?;
+        GlobalHotKeyEvent::set_event_handler(Some(move |ev: GlobalHotKeyEvent| {
+            if ev.state == HotKeyState::Pressed {
+                on_press();
+            }
+        }));
+        Ok(Hotkeys { manager, active: Vec::new() })
+    }
+
+    /// Replaces the registered shortcuts with `shortcuts`; returns the labels of those that failed.
+    /// An empty list turns the hotkeys off, for instance while a new one is being typed.
+    pub fn set(&mut self, shortcuts: &[Shortcut]) -> Vec<String> {
+        let _ = self.manager.unregister_all(&self.active);
+        self.active.clear();
+        let mut failed = Vec::new();
+        for s in shortcuts {
+            match HotKey::from_str(&s.spec) {
+                Ok(key) if self.manager.register(key).is_ok() => self.active.push(key),
+                _ => failed.push(s.label.clone()),
+            }
         }
-    }));
-    Ok((manager, note))
+        failed
+    }
+}
+
+/// Whether global-hotkey can register this spec at all.
+pub fn is_valid(spec: &str) -> bool {
+    HotKey::from_str(spec).is_ok()
 }

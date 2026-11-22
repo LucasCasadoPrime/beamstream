@@ -7,9 +7,13 @@ use core_foundation::base::{CFGetTypeID, CFRelease, CFTypeRef, TCFType};
 use core_foundation::boolean::CFBoolean;
 use core_foundation::dictionary::CFDictionary;
 use core_foundation::string::{CFString, CFStringRef};
+use objc2::rc::{autoreleasepool, Retained};
+use objc2::runtime::ProtocolObject;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSPasteboard, NSPasteboardTypeString, NSWorkspace};
-use objc2_foundation::NSString;
+use objc2_app_kit::{
+    NSApplication, NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace,
+};
+use objc2_foundation::{NSArray, NSData, NSString};
 use std::ffi::c_void;
 use std::time::Duration;
 
@@ -92,6 +96,49 @@ pub fn write_clipboard(text: &str) -> isize {
         pb.setString_forType(&NSString::from_str(text), NSPasteboardTypeString);
         pb.changeCount()
     }
+}
+
+/// Everything on the pasteboard (each item with all its types), to put back after a temporary write.
+pub struct ClipboardSnapshot(Vec<Vec<(String, Vec<u8>)>>);
+
+pub fn save_clipboard() -> ClipboardSnapshot {
+    autoreleasepool(|_| unsafe {
+        let items = NSPasteboard::generalPasteboard().pasteboardItems().map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    item.types()
+                        .iter()
+                        .filter_map(|t| Some((t.to_string(), item.dataForType(&t)?.to_vec())))
+                        .collect()
+                })
+                .collect()
+        });
+        ClipboardSnapshot(items.unwrap_or_default())
+    })
+}
+
+/// Puts the saved items back and returns the new change count.
+pub fn restore_clipboard(snapshot: &ClipboardSnapshot) -> isize {
+    autoreleasepool(|_| unsafe {
+        let pb = NSPasteboard::generalPasteboard();
+        pb.clearContents();
+        let items: Vec<Retained<ProtocolObject<dyn NSPasteboardWriting>>> = snapshot
+            .0
+            .iter()
+            .map(|types| {
+                let item = NSPasteboardItem::new();
+                for (t, bytes) in types {
+                    item.setData_forType(&NSData::with_bytes(bytes), &NSString::from_str(t));
+                }
+                ProtocolObject::from_retained(item)
+            })
+            .collect();
+        if !items.is_empty() {
+            pb.writeObjects(&NSArray::from_retained_slice(&items));
+        }
+        pb.changeCount()
+    })
 }
 
 // ---------- other apps ----------

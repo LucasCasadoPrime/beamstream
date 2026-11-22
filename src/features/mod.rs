@@ -6,3 +6,4 @@ pub mod calculator;
 pub mod change_case;
 pub mod clipboard;
 pub mod launcher;
+pub mod preferences;

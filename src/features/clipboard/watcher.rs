@@ -31,6 +31,9 @@ pub fn start(shared: Arc<Shared>, ctx: egui::Context) {
                 continue;
             }
             last = cc;
+            if shared.is_ignored(cc) {
+                continue;
+            }
             let clip = platform::read_clipboard();
             let Some(text) = clip.text else { continue };
             // Our own writes (pasting from history, case results) are recorded without a source app.

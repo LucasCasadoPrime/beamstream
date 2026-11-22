@@ -16,6 +16,46 @@ pub struct Keys {
     pub delete_all: bool,
 }
 
+/// A key pressed while a new hotkey is being typed, with its modifiers.
+pub struct HotkeyPress {
+    pub key: Key,
+    pub command: bool,
+    pub option: bool,
+    pub control: bool,
+    pub shift: bool,
+}
+
+impl HotkeyPress {
+    pub fn has_modifier(&self) -> bool {
+        self.command || self.option || self.control || self.shift
+    }
+}
+
+/// Takes all keyboard input this frame, so nothing reaches the search field, and returns the first key
+/// pressed. Uses the key's position when known, as global hotkeys do, so ⌥K stays K on any layout.
+pub fn read_hotkey_press(ctx: &egui::Context) -> Option<HotkeyPress> {
+    ctx.input_mut(|i| {
+        let mut press = None;
+        i.events.retain(|e| match e {
+            egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => {
+                press.get_or_insert(HotkeyPress {
+                    key: physical_key.unwrap_or(*key),
+                    command: modifiers.mac_cmd,
+                    option: modifiers.alt,
+                    control: modifiers.ctrl,
+                    shift: modifiers.shift,
+                });
+                false
+            }
+            egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) => {
+                false
+            }
+            _ => true,
+        });
+        press
+    })
+}
+
 impl Keys {
     /// Consumes the shortcuts so the search field does not also see them.
     pub fn read(ctx: &egui::Context, query_empty: bool) -> Keys {

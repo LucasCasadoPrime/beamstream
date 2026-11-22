@@ -4,6 +4,8 @@
 pub mod apps;
 pub mod hotkeys;
 #[cfg(target_os = "macos")]
+pub mod login;
+#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
 pub mod tray;

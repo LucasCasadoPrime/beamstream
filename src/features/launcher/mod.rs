@@ -16,6 +16,7 @@ pub enum Command {
     ClipboardSettings,
     HotkeySetup,
     Accessibility,
+    Settings,
     Quit,
 }
 
@@ -27,6 +28,7 @@ impl Command {
             Command::ClipboardSettings => "Clipboard Settings",
             Command::HotkeySetup => "Use ⌘ Space for Beamstream",
             Command::Accessibility => "Allow Accessibility Access",
+            Command::Settings => "Beamstream Settings",
             Command::Quit => "Quit Beamstream",
         }
     }
@@ -38,6 +40,7 @@ impl Command {
             Command::ClipboardSettings => "Keep history for, primary action",
             Command::HotkeySetup => "Turn off Spotlight's shortcut",
             Command::Accessibility => "Needed to paste and read selected text",
+            Command::Settings => "Hotkey, launch at login",
             Command::Quit => "Stop running in the background",
         }
     }
@@ -50,6 +53,7 @@ impl Command {
             Command::ClipboardSettings => "settings preferences clipboard reglages",
             Command::HotkeySetup => "hotkey shortcut spotlight cmd space raccourci",
             Command::Accessibility => "accessibility permission",
+            Command::Settings => "settings preferences hotkey shortcut login startup reglages raccourci demarrage",
             Command::Quit => "quit exit quitter",
         }
     }
@@ -71,7 +75,7 @@ pub fn items(query: &str, ask_accessibility: bool, apps: &Catalog) -> Vec<RootIt
     if ask_accessibility {
         commands.insert(2, Command::Accessibility);
     }
-    commands.push(Command::Quit);
+    commands.extend([Command::Settings, Command::Quit]);
 
     let q = query.trim();
     let mut items = Vec::new();
@@ -98,7 +102,7 @@ mod tests {
     #[test]
     fn root_items_for_query() {
         let none = Catalog::with_apps(Vec::new());
-        assert_eq!(items("", false, &none).len(), 5);
+        assert_eq!(items("", false, &none).len(), 6);
         assert_eq!(items("", true, &none)[2], RootItem::Command(Command::Accessibility));
         assert_eq!(items("2+2", false, &none), [RootItem::Calc]);
         assert_eq!(items("snake", false, &none), [RootItem::Case(Case::Snake)]);
@@ -109,7 +113,7 @@ mod tests {
     fn apps_come_before_commands() {
         let quicktime = App { name: "QuickTime Player".into(), file_name: "QuickTime Player".into(), path: "/q.app".into() };
         let apps = Catalog::with_apps(vec![quicktime.clone()]);
-        assert_eq!(items("", false, &apps).len(), 5);
+        assert_eq!(items("", false, &apps).len(), 6);
         assert_eq!(items("qui", false, &apps), [RootItem::App(quicktime), RootItem::Command(Command::Quit)]);
     }
 }

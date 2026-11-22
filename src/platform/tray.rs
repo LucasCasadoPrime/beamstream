@@ -3,11 +3,27 @@
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
+/// The menu bar icon; must be kept alive.
+pub struct Tray {
+    _icon: TrayIcon,
+    open: MenuItem,
+}
+
+impl Tray {
+    /// Shows the current hotkey beside "Open Beamstream".
+    pub fn set_hotkey_label(&self, hotkey: &str) {
+        self.open.set_text(open_text(hotkey));
+    }
+}
+
+fn open_text(hotkey: &str) -> String {
+    format!("Open Beamstream   {hotkey}")
+}
+
 /// Builds the menu bar icon; `on_open` runs when "Open Beamstream" is chosen.
-/// The returned icon must be kept alive.
-pub fn make(on_open: impl Fn() + Send + Sync + 'static) -> Option<TrayIcon> {
+pub fn make(hotkey: &str, on_open: impl Fn() + Send + Sync + 'static) -> Option<Tray> {
     let menu = Menu::new();
-    let open = MenuItem::new("Open Beamstream   ⌘ Space", true, None);
+    let open = MenuItem::new(open_text(hotkey), true, None);
     let quit = MenuItem::new("Quit Beamstream", true, None);
     let _ = menu.append(&open);
     let _ = menu.append(&PredefinedMenuItem::separator());
@@ -21,13 +37,14 @@ pub fn make(on_open: impl Fn() + Send + Sync + 'static) -> Option<TrayIcon> {
             on_open();
         }
     }));
-    TrayIconBuilder::new()
+    let icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_icon(icon()?)
         .with_icon_as_template(true)
         .with_tooltip("Beamstream")
         .build()
-        .ok()
+        .ok()?;
+    Some(Tray { _icon: icon, open })
 }
 
 /// A rounded square outline with a slanted bar inside, drawn in black for a template image.

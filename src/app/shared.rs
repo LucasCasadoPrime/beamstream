@@ -2,8 +2,12 @@
 
 use crate::features::apps::Catalog;
 use crate::features::clipboard::History;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicIsize};
 use std::sync::Mutex;
+
+/// How many recent temporary writes are remembered; a paste makes two.
+const IGNORED_KEPT: usize = 8;
 
 /// What the hotkey saw when it opened the window: the app that was in front and its selected text.
 #[derive(Default)]
@@ -20,6 +24,8 @@ pub struct Shared {
     pub visible: AtomicBool,
     /// Pasteboard change count of our own last write.
     pub own_change: AtomicIsize,
+    /// Change counts of temporary writes (a paste, then the clipboard put back), which the history skips.
+    ignored_changes: Mutex<VecDeque<isize>>,
     /// A message for the footer, sent from a background thread.
     pub toast: Mutex<Option<String>>,
 }
@@ -32,8 +38,21 @@ impl Shared {
             summon: Mutex::new(Summon::default()),
             visible: AtomicBool::new(true),
             own_change: AtomicIsize::new(-1),
+            ignored_changes: Mutex::new(VecDeque::new()),
             toast: Mutex::new(None),
         }
+    }
+
+    pub fn ignore_change(&self, change_count: isize) {
+        let mut ignored = self.ignored_changes.lock().unwrap();
+        ignored.push_back(change_count);
+        if ignored.len() > IGNORED_KEPT {
+            ignored.pop_front();
+        }
+    }
+
+    pub fn is_ignored(&self, change_count: isize) -> bool {
+        self.ignored_changes.lock().unwrap().contains(&change_count)
     }
 
     pub fn notify(&self, text: impl Into<String>) {

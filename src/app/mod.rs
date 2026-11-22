@@ -4,6 +4,7 @@
 mod demo;
 mod effects;
 mod keys;
+mod preferences;
 mod screenshot;
 pub mod shared;
 
@@ -12,8 +13,9 @@ pub use screenshot::Request as ScreenshotRequest;
 use crate::features::apps::{self, icons::Icons, Catalog};
 use crate::features::change_case::{self, Case};
 use crate::features::clipboard::{self, settings, settings_view, Entry, History, PrimaryAction};
-use crate::features::launcher::{self, Command, RootItem};
 use crate::features::calculator;
+use crate::features::launcher::{self, Command, RootItem};
+use crate::features::preferences::{self as prefs, LaunchAtLogin, Preferences, CHOICES};
 use crate::ui::chrome::{self, Shortcut, Status};
 use crate::ui::widgets::ListState;
 use crate::ui::{fonts, theme};
@@ -32,7 +34,10 @@ enum View {
     Root,
     Clipboard,
     Cases,
+    /// Clipboard settings.
     Settings,
+    /// Beamstream settings: hotkey and launch at login.
+    Preferences,
 }
 
 impl View {
@@ -42,6 +47,7 @@ impl View {
             "clipboard" => View::Clipboard,
             "cases" => View::Cases,
             "settings" => View::Settings,
+            "preferences" => View::Preferences,
             _ => View::Root,
         }
     }
@@ -52,6 +58,7 @@ impl View {
             View::Clipboard => clipboard::view::HINT,
             View::Cases => change_case::view::HINT,
             View::Settings => settings_view::HINT,
+            View::Preferences => prefs::view::HINT,
         }
     }
 }
@@ -70,11 +77,15 @@ pub struct App {
     toast: Option<(String, Instant)>,
     confirm_delete_all: bool,
     icons: Icons,
+    prefs: Preferences,
+    /// Waiting for a new hotkey to be typed in Beamstream Settings.
+    recording_hotkey: bool,
+    launch_at_login: LaunchAtLogin,
     screenshot: Option<screenshot::Run>,
     hotkey_note: Option<String>,
-    _hotkeys: Option<global_hotkey::GlobalHotKeyManager>,
+    hotkeys: Option<crate::platform::hotkeys::Hotkeys>,
     #[cfg(target_os = "macos")]
-    _tray: Option<tray_icon::TrayIcon>,
+    tray: Option<crate::platform::tray::Tray>,
 }
 
 impl App {
@@ -97,11 +108,14 @@ impl App {
             toast: None,
             confirm_delete_all: false,
             icons: Icons::new(&cc.egui_ctx),
+            prefs: if persist { Preferences::load() } else { Preferences::default() },
+            recording_hotkey: false,
+            launch_at_login: LaunchAtLogin::Unavailable,
             screenshot: None,
             hotkey_note: None,
-            _hotkeys: None,
+            hotkeys: None,
             #[cfg(target_os = "macos")]
-            _tray: None,
+            tray: None,
         };
 
         apps::index::refresh(app.shared.clone(), cc.egui_ctx.clone());
@@ -112,6 +126,7 @@ impl App {
                 app.selection = Some(demo::SELECTION.into());
                 app.prev_app = Some(demo::FRONT_APP.into());
                 app.view = View::from_arg(request.view.as_deref().unwrap_or_default());
+                app.refresh_launch_at_login();
                 app.query = request.query.unwrap_or_default();
                 app.screenshot = Some(screenshot::Run::new(request.path));
             }
@@ -131,11 +146,8 @@ impl App {
             #[cfg(not(target_os = "macos"))]
             let _ = (&shared, &c);
         };
-        match crate::platform::hotkeys::register(on_hotkey) {
-            Ok((manager, note)) => {
-                self._hotkeys = Some(manager);
-                self.hotkey_note = note;
-            }
+        match crate::platform::hotkeys::Hotkeys::new(on_hotkey) {
+            Ok(hotkeys) => self.hotkeys = Some(hotkeys),
             Err(note) => self.hotkey_note = Some(note),
         }
 
@@ -144,11 +156,12 @@ impl App {
         #[cfg(target_os = "macos")]
         {
             let (shared, c) = (self.shared.clone(), ctx.clone());
-            self._tray = crate::platform::tray::make(move || {
+            self.tray = crate::platform::tray::make(&self.prefs.hotkey.label(), move || {
                 let (shared, ctx) = (shared.clone(), c.clone());
                 crate::platform::on_main(move |mtm| shared.open(&ctx, mtm, None, None));
             });
         }
+        self.apply_hotkeys();
     }
 
     /// Picks up what the hotkey captured when it last opened the window, and background messages.
@@ -173,6 +186,7 @@ impl App {
     }
 
     fn go(&mut self, view: View) {
+        self.cancel_recording();
         self.view = view;
         self.query.clear();
         self.last_query.clear();
@@ -207,6 +221,7 @@ impl App {
             View::Clipboard => self.clipboard_items().len(),
             View::Cases => self.case_items().len(),
             View::Settings => settings::OPTION_COUNT,
+            View::Preferences => CHOICES.len(),
         }
     }
 
@@ -217,6 +232,10 @@ impl App {
             Command::ClipboardHistory => self.go(View::Clipboard),
             Command::ChangeCase => self.go(View::Cases),
             Command::ClipboardSettings => self.go(View::Settings),
+            Command::Settings => {
+                self.refresh_launch_at_login();
+                self.go(View::Preferences);
+            }
             Command::HotkeySetup => {
                 #[cfg(target_os = "macos")]
                 crate::platform::open_shortcut_settings();
@@ -240,10 +259,14 @@ impl App {
             View::Root => match self.root_items().get(index).cloned() {
                 // ↩ opens the app, ⌘↩ shows it in Finder.
                 Some(RootItem::App(a)) => self.open_app(&a, alternate),
-                // ↩ copies the answer, ⌘↩ pastes it.
+                // ↩ copies the answer; ⌘↩ pastes it and leaves the clipboard as it was.
                 Some(RootItem::Calc) => {
                     if let Some(answer) = calculator::answer(&self.query) {
-                        self.put_text(&answer, alternate);
+                        if alternate {
+                            self.paste_text(&answer);
+                        } else {
+                            self.put_text(&answer, false);
+                        }
                     }
                 }
                 Some(RootItem::Command(c)) => self.run_command(c),
@@ -273,10 +296,15 @@ impl App {
                 let chosen = settings::choose(&h.settings, index);
                 h.set_settings(chosen);
             }
+            View::Preferences => self.choose_preference(index),
         }
     }
 
     fn handle_keys(&mut self, ctx: &egui::Context) {
+        if self.recording_hotkey {
+            self.record_hotkey(ctx);
+            return;
+        }
         let count = self.item_count();
         let k = Keys::read(ctx, self.query.is_empty());
         if k.up {
@@ -357,6 +385,10 @@ impl App {
                 let current = self.shared.history.lock().unwrap().settings.clone();
                 settings_view::draw(&mut body_ui, &mut self.list, &current)
             }
+            View::Preferences => {
+                let state = prefs::view::State { launch_at_login: self.launch_at_login, recording: self.recording_hotkey };
+                prefs::view::draw(&mut body_ui, &mut self.list, &self.prefs, &state)
+            }
         };
         self.list.scroll_to_selected = false;
         if let Some(i) = clicked {
@@ -369,6 +401,9 @@ impl App {
 
     /// Left of the footer: a pending confirmation, a message, a hotkey problem, or where we are.
     fn status(&self) -> Status {
+        if self.recording_hotkey {
+            return Status::Alert("Type the new shortcut, esc to cancel".into());
+        }
         if self.confirm_delete_all {
             return Status::Alert("Delete all unpinned entries? ↩ to confirm, esc to cancel".into());
         }
@@ -379,13 +414,14 @@ impl App {
             return Status::Alert(n.clone());
         }
         Status::Info(match self.view {
-            View::Root => "Beamstream  ·  ⌘ Space".to_string(),
+            View::Root => format!("Beamstream  ·  {}", self.prefs.hotkey.label()),
             View::Clipboard => {
                 let n = self.shared.history.lock().unwrap().entries.len();
                 format!("Clipboard History  ·  {n} entries")
             }
             View::Cases => "Change Case".to_string(),
             View::Settings => "Clipboard Settings".to_string(),
+            View::Preferences => "Beamstream Settings".to_string(),
         })
     }
 
@@ -400,6 +436,7 @@ impl App {
             }
             View::Cases => change_case::view::shortcuts(target),
             View::Settings => settings_view::shortcuts(),
+            View::Preferences => prefs::view::shortcuts(CHOICES.get(self.list.selected).copied(), self.recording_hotkey),
         }
     }
 }

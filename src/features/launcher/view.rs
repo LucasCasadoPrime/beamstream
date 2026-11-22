@@ -2,7 +2,7 @@
 
 use super::{Command, RootItem};
 use crate::features::apps::icons::Icons;
-use crate::features::{apps, calculator, change_case};
+use crate::features::{apps, calculator, change_case, preferences};
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::{ACCENT, GRAY_ICON};
 use crate::ui::widgets::{self, Icon, ListState};
@@ -17,6 +17,7 @@ fn icon(c: Command) -> Icon {
         Command::ClipboardSettings => Icon::Glyph(GRAY_ICON, "S"),
         Command::HotkeySetup => Icon::Glyph(Color32::from_rgb(170, 110, 255), "K"),
         Command::Accessibility => Icon::Glyph(Color32::from_rgb(255, 176, 50), "!"),
+        Command::Settings => preferences::view::ICON,
         Command::Quit => Icon::Glyph(Color32::from_rgb(90, 90, 96), "Q"),
     }
 }
