@@ -1,10 +1,15 @@
-//! macOS application bundles: their shown name, their icon, opening and revealing them.
+//! macOS application bundles and files: their shown name, their icon, opening and revealing them;
+//! and emoji drawn as images.
 
-use objc2::rc::autoreleasepool;
-use objc2::AllocAnyThread;
+use objc2::rc::{autoreleasepool, Retained};
+use objc2::runtime::AnyObject;
+use objc2::{class, msg_send, AllocAnyThread};
 use objc2_app_kit::{NSBitmapImageRep, NSDeviceRGBColorSpace, NSGraphicsContext, NSWorkspace};
 use objc2_foundation::{NSFileManager, NSPoint, NSRect, NSSize, NSString};
 use std::path::Path;
+
+/// Font size relative to the image, leaving room for the emoji's own margins.
+const EMOJI_SCALE: f64 = 0.78;
 
 /// The name Finder shows, localized ("Calculette" for Calculator.app on a French system).
 pub fn display_name(path: &Path) -> Option<String> {
@@ -17,8 +22,33 @@ pub fn display_name(path: &Path) -> Option<String> {
 /// The file's icon drawn at `size`×`size` pixels, as premultiplied RGBA rows.
 pub fn icon_rgba(path: &Path, size: usize) -> Option<Vec<u8>> {
     let path = path.to_str()?;
-    autoreleasepool(|_| unsafe {
+    draw_rgba(size, || {
         let image = NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(path));
+        image.drawInRect(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(size as f64, size as f64)));
+        Some(())
+    })
+}
+
+/// `text` drawn centered in the system font at `size`×`size` pixels; emoji come out in color.
+pub fn text_rgba(text: &str, size: usize) -> Option<Vec<u8>> {
+    draw_rgba(size, || unsafe {
+        let string = NSString::from_str(text);
+        let font: Option<Retained<AnyObject>> = msg_send![class!(NSFont), systemFontOfSize: size as f64 * EMOJI_SCALE];
+        let attributes: Option<Retained<AnyObject>> = msg_send![class!(NSMutableDictionary), new];
+        let (font, attributes) = (font?, attributes?);
+        // The value of NSFontAttributeName.
+        let key = NSString::from_str("NSFont");
+        let _: () = msg_send![&*attributes, setObject: &*font, forKey: &*key];
+        let measured: NSSize = msg_send![&*string, sizeWithAttributes: &*attributes];
+        let at = NSPoint::new((size as f64 - measured.width) / 2.0, (size as f64 - measured.height) / 2.0);
+        let _: () = msg_send![&*string, drawAtPoint: at, withAttributes: &*attributes];
+        Some(())
+    })
+}
+
+/// Runs `draw` into a `size`×`size` bitmap and returns its premultiplied RGBA rows.
+fn draw_rgba(size: usize, draw: impl FnOnce() -> Option<()>) -> Option<Vec<u8>> {
+    autoreleasepool(|_| unsafe {
         let side = size as isize;
         let rep = NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
             NSBitmapImageRep::alloc(),
@@ -36,9 +66,10 @@ pub fn icon_rgba(path: &Path, size: usize) -> Option<Vec<u8>> {
         let ctx = NSGraphicsContext::graphicsContextWithBitmapImageRep(&rep)?;
         let previous = NSGraphicsContext::currentContext();
         NSGraphicsContext::setCurrentContext(Some(&ctx));
-        image.drawInRect(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(size as f64, size as f64)));
+        let drawn = draw();
         ctx.flushGraphics();
         NSGraphicsContext::setCurrentContext(previous.as_deref());
+        drawn?;
 
         let data = rep.bitmapData();
         let stride = rep.bytesPerRow() as usize;

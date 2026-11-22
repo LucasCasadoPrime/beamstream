@@ -18,12 +18,13 @@ serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 dirs = "6"
 ignore = "0.4"
+emojis = "0.9"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSData", "NSFileManager", "NSGeometry", "NSError"] }
-objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSPasteboard", "NSRunningApplication", "NSWorkspace", "NSWindow", "NSResponder", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSPasteboardItem"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSData", "NSFileManager", "NSGeometry", "NSError", "NSURL"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSPasteboard", "NSRunningApplication", "NSWorkspace", "NSWindow", "NSResponder", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "NSPasteboardItem", "NSScreen"] }
 core-foundation = "0.10"
 core-graphics = "0.24"
 dispatch = "0.2"

@@ -1,13 +1,15 @@
 //! Actions with side effects outside the window: hiding, opening apps, files and web pages,
-//! writing the clipboard, pasting into the app in front, converting its selected text and
-//! running system commands.
+//! writing the clipboard, pasting into the app in front, converting its selected text,
+//! running system commands, arranging windows and stopping processes.
 
 use super::App;
 use crate::features::apps;
 use crate::features::change_case::Case;
 use crate::features::clipboard::Entry;
 use crate::features::files::File;
+use crate::features::processes::Process;
 use crate::features::system::Action;
+use crate::features::windows;
 use std::sync::atomic::Ordering;
 
 /// Pause after hiding before sending keys to the app in front.
@@ -75,6 +77,29 @@ impl App {
         let _ = action;
     }
 
+    /// Lays out the window that comes back in front once the launcher hides.
+    pub(super) fn arrange_window(&mut self, action: windows::Action) {
+        self.hide();
+        #[cfg(target_os = "macos")]
+        mac::arrange_window(self.shared.clone(), action, true);
+        #[cfg(not(target_os = "macos"))]
+        let _ = action;
+    }
+
+    /// Asks the process to quit, or with `force` stops it at once. The window stays open to show how it went.
+    pub(super) fn stop_process(&mut self, process: &Process, force: bool) {
+        #[cfg(target_os = "macos")]
+        match crate::platform::stop_process(process.pid, force) {
+            Ok(()) => {
+                self.shared.processes.lock().unwrap().forget(process.pid);
+                self.say(if force { format!("{} force quit", process.name) } else { format!("Asked {} to quit", process.name) });
+            }
+            Err(e) => self.say(format!("Could not stop {}: {e}", process.name)),
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (process, force);
+    }
+
     /// Puts an entry back on the clipboard, then pastes it into the app in front (or only copies).
     pub(super) fn use_entry(&mut self, entry: &Entry, paste: bool) {
         self.shared.history.lock().unwrap().touch(entry.id);
@@ -123,12 +148,19 @@ impl App {
     }
 }
 
+/// For the window shortcuts: lays out the focused window of the app in front right away.
+#[cfg(target_os = "macos")]
+pub(super) fn arrange_from_hotkey(shared: std::sync::Arc<super::shared::Shared>, action: windows::Action) {
+    mac::arrange_window(shared, action, false);
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use super::{HAND_BACK_DELAY_MS, RESTORE_DELAY_MS};
     use crate::app::shared::Shared;
     use crate::features::change_case::Case;
     use crate::features::system::Action;
+    use crate::features::windows::{self, Rect};
     use crate::platform::{self, system, ClipboardSnapshot};
     use eframe::egui;
     use std::sync::atomic::Ordering;
@@ -216,6 +248,29 @@ mod mac {
                 Err(e) => shared.notify(e),
             }
             ctx.request_repaint();
+        });
+    }
+
+    /// Lays out the focused window of the app in front, after the launcher has hidden when it was
+    /// asked from there. Screens can only be read on the main thread.
+    pub fn arrange_window(shared: Arc<Shared>, action: windows::Action, after_hiding: bool) {
+        std::thread::spawn(move || {
+            if after_hiding {
+                std::thread::sleep(Duration::from_millis(HAND_BACK_DELAY_MS));
+            }
+            if !platform::accessibility_trusted(false) {
+                platform::accessibility_trusted(true);
+                shared.notify("Allow Accessibility access to arrange windows");
+                return;
+            }
+            platform::on_main(move |mtm| {
+                let screens: Vec<Rect> = platform::windows::screens(mtm).into_iter().map(|[x, y, w, h]| Rect::new(x, y, w, h)).collect();
+                let Some(window) = platform::windows::focused() else { return };
+                let Some([x, y, w, h]) = window.frame() else { return };
+                if let Some(to) = windows::place(action, Rect::new(x, y, w, h), &screens) {
+                    window.set_frame([to.x, to.y, to.w, to.h]);
+                }
+            });
         });
     }
 

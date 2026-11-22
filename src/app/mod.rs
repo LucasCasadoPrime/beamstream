@@ -5,8 +5,10 @@ mod demo;
 mod effects;
 mod keys;
 mod preferences;
+mod prompt;
 mod screenshot;
 pub mod shared;
+mod snippets;
 
 pub use screenshot::Request as ScreenshotRequest;
 
@@ -15,15 +17,20 @@ use crate::features::change_case::{self, Case};
 use crate::features::clipboard::{self, settings, settings_view, Entry, History, PrimaryAction};
 use crate::features::calculator;
 use crate::features::convert::{self, Rates};
+use crate::features::emoji::{self, Glyph};
 use crate::features::files::{self, File};
 use crate::features::launcher::{self, Command, RootItem, Sources};
 use crate::features::preferences::{self as prefs, choices, LaunchAtLogin, Preferences};
+use crate::features::processes::{self, Process};
+use crate::features::snippets::Snippets;
 use crate::features::system::Action;
+use crate::features::windows;
 use crate::ui::chrome::{self, Shortcut, Status};
 use crate::ui::widgets::ListState;
 use crate::ui::{fonts, theme};
 use eframe::egui::{self, Align, Layout, UiBuilder};
 use keys::Keys;
+use prompt::Prompt;
 use shared::Shared;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -42,6 +49,9 @@ enum View {
     /// Beamstream settings: hotkey, launch at login, search keywords.
     Preferences,
     Files,
+    Snippets,
+    Emoji,
+    Processes,
 }
 
 /// An action waiting for ↩ to confirm it, or esc to cancel.
@@ -60,6 +70,9 @@ impl View {
             "settings" => View::Settings,
             "preferences" => View::Preferences,
             "files" => View::Files,
+            "snippets" => View::Snippets,
+            "emoji" => View::Emoji,
+            "processes" => View::Processes,
             _ => View::Root,
         }
     }
@@ -72,6 +85,9 @@ impl View {
             View::Settings => settings_view::HINT,
             View::Preferences => prefs::view::HINT,
             View::Files => files::view::HINT,
+            View::Snippets => crate::features::snippets::view::HINT,
+            View::Emoji => emoji::view::HINT,
+            View::Processes => processes::view::HINT,
         }
     }
 }
@@ -93,8 +109,9 @@ pub struct App {
     prefs: Preferences,
     /// Waiting for a new hotkey to be typed in Beamstream Settings.
     recording_hotkey: bool,
-    /// The search engine whose new keyword is being typed in the search field.
-    editing_keyword: Option<usize>,
+    /// What the search field is taking instead of a search, if anything.
+    prompt: Option<Prompt>,
+    snippets: Snippets,
     launch_at_login: LaunchAtLogin,
     screenshot: Option<screenshot::Run>,
     hotkey_note: Option<String>,
@@ -127,7 +144,8 @@ impl App {
             icons: Icons::new(&cc.egui_ctx),
             prefs: if persist { Preferences::load() } else { Preferences::default() },
             recording_hotkey: false,
-            editing_keyword: None,
+            prompt: None,
+            snippets: Snippets::load(persist),
             launch_at_login: LaunchAtLogin::Unavailable,
             screenshot: None,
             hotkey_note: None,
@@ -147,6 +165,7 @@ impl App {
             Some(request) => {
                 demo::fill(&mut app.shared.history.lock().unwrap());
                 demo::fill_files(&mut app.shared.files.lock().unwrap());
+                demo::fill_snippets(&mut app.snippets);
                 app.selection = Some(demo::SELECTION.into());
                 app.prev_app = Some(demo::FRONT_APP.into());
                 app.view = View::from_arg(request.view.as_deref().unwrap_or_default());
@@ -161,14 +180,17 @@ impl App {
     /// Hotkeys, the clipboard watcher and the menu bar icon.
     fn start_background(&mut self, ctx: &egui::Context) {
         let (shared, c) = (self.shared.clone(), ctx.clone());
-        let on_hotkey = move || {
+        let on_hotkey = move |tag: usize| {
             #[cfg(target_os = "macos")]
-            {
-                let (shared, ctx) = (shared.clone(), c.clone());
-                crate::platform::on_main(move |mtm| shared.toggle(&ctx, mtm));
+            match tag.checked_sub(1).and_then(|i| windows::ACTIONS.get(i)) {
+                Some(&action) => effects::arrange_from_hotkey(shared.clone(), action),
+                None => {
+                    let (shared, ctx) = (shared.clone(), c.clone());
+                    crate::platform::on_main(move |mtm| shared.toggle(&ctx, mtm));
+                }
             }
             #[cfg(not(target_os = "macos"))]
-            let _ = (&shared, &c);
+            let _ = (&shared, &c, tag);
         };
         match crate::platform::hotkeys::Hotkeys::new(on_hotkey) {
             Ok(hotkeys) => self.hotkeys = Some(hotkeys),
@@ -202,6 +224,7 @@ impl App {
             self.prev_app = prev_app;
             self.go(View::Root);
             self.reload_preferences();
+            self.reload_snippets();
             apps::index::refresh(self.shared.clone(), ctx.clone());
             files::index::refresh(self.shared.clone(), ctx.clone());
             convert::rates::refresh(self.shared.clone());
@@ -214,7 +237,7 @@ impl App {
 
     fn go(&mut self, view: View) {
         self.cancel_recording();
-        self.cancel_keyword();
+        self.cancel_prompt();
         self.confirm = None;
         self.view = view;
         self.query.clear();
@@ -238,6 +261,8 @@ impl App {
             files: &mut self.shared.files.lock().unwrap(),
             engines: &self.prefs.search_engines,
             rates: &self.shared.rates.lock().unwrap(),
+            snippets: &self.snippets,
+            processes: &self.shared.processes.lock().unwrap(),
         };
         launcher::items(&self.query, ask_accessibility, sources)
     }
@@ -247,7 +272,15 @@ impl App {
     }
 
     fn clipboard_items(&self) -> Vec<Entry> {
-        clipboard::items(&self.shared.history.lock().unwrap(), &self.query)
+        clipboard::items(&self.shared.history.lock().unwrap(), self.filter())
+    }
+
+    fn emoji_items(&self) -> Vec<Glyph> {
+        emoji::search(&self.query, emoji::VIEW_LIMIT)
+    }
+
+    fn process_items(&self) -> Vec<Process> {
+        self.shared.processes.lock().unwrap().search(&self.query)
     }
 
     fn case_items(&self) -> Vec<Case> {
@@ -262,6 +295,9 @@ impl App {
             View::Settings => settings::OPTION_COUNT,
             View::Preferences => choices(&self.prefs).len(),
             View::Files => self.file_items().len(),
+            View::Snippets => self.snippet_items().len(),
+            View::Emoji => self.emoji_items().len(),
+            View::Processes => self.process_items().len(),
         }
     }
 
@@ -272,6 +308,12 @@ impl App {
             Command::ClipboardHistory => self.go(View::Clipboard),
             Command::ChangeCase => self.go(View::Cases),
             Command::SearchFiles => self.go(View::Files),
+            Command::Snippets => self.go(View::Snippets),
+            Command::Emoji => self.go(View::Emoji),
+            Command::Processes => {
+                processes::refresh(self.shared.clone(), self.ctx.clone());
+                self.go(View::Processes);
+            }
             Command::ClipboardSettings => self.go(View::Settings),
             Command::Settings => {
                 self.refresh_launch_at_login();
@@ -308,7 +350,9 @@ impl App {
         let index = self.list.selected;
         match self.view {
             View::Root => match self.root_items().get(index).cloned() {
+                Some(RootItem::Process(p)) => self.stop_process(&p, alternate),
                 Some(RootItem::Web(search)) => self.open_url(&search.url()),
+                Some(RootItem::Emoji(g)) => self.use_glyph(&g, alternate),
                 // ↩ opens the app, ⌘↩ shows it in Finder.
                 Some(RootItem::App(a)) => self.open_app(&a, alternate),
                 // ↩ copies the answer; ⌘↩ pastes it and leaves the clipboard as it was.
@@ -321,6 +365,8 @@ impl App {
                 Some(RootItem::Command(c)) => self.run_command(c),
                 Some(RootItem::System(a)) if a.needs_confirmation() => self.confirm = Some(Confirm::EmptyTrash),
                 Some(RootItem::System(a)) => self.run_system(a),
+                Some(RootItem::Window(a)) => self.arrange_window(a),
+                Some(RootItem::Snippet(s)) => self.use_snippet(&s, alternate),
                 Some(RootItem::File(f)) => self.open_file(&f, alternate),
                 Some(RootItem::Case(c)) => self.use_case(c, !alternate),
                 None => {}
@@ -348,6 +394,30 @@ impl App {
                     self.open_file(&f, alternate);
                 }
             }
+            View::Snippets => {
+                if let Some(s) = self.snippet_items().get(index).cloned() {
+                    self.use_snippet(&s, alternate);
+                }
+            }
+            View::Emoji => {
+                if let Some(g) = self.emoji_items().get(index).copied() {
+                    self.use_glyph(&g, alternate);
+                }
+            }
+            View::Processes => {
+                if let Some(p) = self.process_items().get(index).cloned() {
+                    self.stop_process(&p, alternate);
+                }
+            }
+        }
+    }
+
+    /// ↩ pastes the emoji or symbol into the app in front, ⌘↩ copies it.
+    fn use_glyph(&mut self, glyph: &Glyph, copy: bool) {
+        if copy {
+            self.put_text(glyph.text, false);
+        } else {
+            self.paste_text(glyph.text);
         }
     }
 
@@ -365,12 +435,12 @@ impl App {
             self.record_hotkey(ctx);
             return;
         }
-        if self.editing_keyword.is_some() {
+        if self.prompt.is_some() {
             let k = Keys::read(ctx, false);
             if k.esc {
-                self.cancel_keyword();
+                self.cancel_prompt();
             } else if k.enter {
-                self.commit_keyword();
+                self.commit_prompt();
             }
             return;
         }
@@ -413,6 +483,18 @@ impl App {
             if k.delete_all {
                 self.confirm = Some(Confirm::DeleteAll);
             }
+            if k.save_snippet {
+                self.save_entry_as_snippet();
+            }
+        }
+        if self.view == View::Snippets {
+            if k.new_snippet {
+                self.new_snippet_from_clipboard();
+            } else if k.edit_file {
+                self.edit_snippets_file();
+            } else if k.delete {
+                self.delete_snippet();
+            }
         }
     }
 
@@ -422,17 +504,14 @@ impl App {
         let (header, body, footer) = chrome::layout(ui.max_rect());
 
         let focus = self.shared.visible.load(Ordering::SeqCst);
-        let hint = match self.editing_keyword {
-            Some(n) => prefs::view::keyword_hint(&self.prefs, n),
-            None => self.view.hint().to_string(),
-        };
+        let hint = self.prompt_hint().unwrap_or_else(|| self.view.hint().to_string());
         if chrome::header(ui, header, self.view != View::Root, &mut self.query, &hint, focus) {
             self.go(View::Root);
         }
         if self.query != self.last_query {
             self.last_query = self.query.clone();
-            // While a keyword is typed, the row being edited stays selected.
-            if self.editing_keyword.is_none() {
+            // While a prompt's answer is typed, the selected row stays.
+            if self.prompt.is_none() {
                 self.list = ListState::top();
             }
         }
@@ -446,6 +525,7 @@ impl App {
                     query: &self.query,
                     answer: answer.as_deref(),
                     selection: self.selection.as_deref(),
+                    window_shortcuts: self.prefs.window_shortcuts,
                 };
                 launcher::view::draw(&mut body_ui, &mut self.list, &items, &cx, &mut self.icons)
             }
@@ -465,7 +545,10 @@ impl App {
                 let state = prefs::view::State {
                     launch_at_login: self.launch_at_login,
                     recording: self.recording_hotkey,
-                    editing_keyword: self.editing_keyword.map(|n| (n, self.query.trim())),
+                    editing_keyword: match self.prompt {
+                        Some(Prompt::Keyword(n)) => Some((n, self.query.trim())),
+                        _ => None,
+                    },
                 };
                 prefs::view::draw(&mut body_ui, &mut self.list, &self.prefs, &state)
             }
@@ -474,6 +557,19 @@ impl App {
                 let indexing = self.shared.files.lock().unwrap().is_empty_and_indexing();
                 let searching = !self.query.trim().is_empty();
                 files::view::draw(&mut body_ui, &mut self.list, &items, searching, indexing, &mut self.icons)
+            }
+            View::Snippets => {
+                let items = self.snippet_items();
+                let filtering = !self.filter().trim().is_empty();
+                crate::features::snippets::view::draw(&mut body_ui, &mut self.list, &items, filtering)
+            }
+            View::Emoji => {
+                let items = self.emoji_items();
+                emoji::view::draw(&mut body_ui, &mut self.list, &items, &mut self.icons)
+            }
+            View::Processes => {
+                let items = self.process_items();
+                processes::view::draw(&mut body_ui, &mut self.list, &items, &mut self.icons)
             }
         };
         self.list.scroll_to_selected = false;
@@ -499,8 +595,8 @@ impl App {
             }
             None => {}
         }
-        if self.editing_keyword.is_some() && self.toast.is_none() {
-            return Status::Alert("Type the new keyword, ↩ to save, esc to cancel".into());
+        if let (Some(reminder), None) = (self.prompt_status(), &self.toast) {
+            return Status::Alert(reminder.into());
         }
         if let Some((t, _)) = &self.toast {
             return Status::Message(t.clone());
@@ -525,12 +621,21 @@ impl App {
                     format!("Search Files  ·  {} items indexed", index.len())
                 }
             }
+            View::Snippets => format!("Snippets  ·  {}", self.snippets.items.len()),
+            View::Emoji => "Emoji & Symbols".to_string(),
+            View::Processes => {
+                let n = self.shared.processes.lock().unwrap().list.len();
+                format!("Running Processes  ·  {n}")
+            }
         })
     }
 
     /// Right of the footer: the actions for the selected row.
     fn shortcuts(&self) -> Vec<Shortcut> {
         let target = self.prev_app.as_deref().unwrap_or("Active App");
+        if let Some(Prompt::SnippetName(_)) = self.prompt {
+            return vec![("Save Snippet".into(), "↩"), ("Cancel".into(), "esc")];
+        }
         match self.view {
             View::Root => launcher::view::shortcuts(self.root_items().get(self.list.selected), target),
             View::Clipboard => {
@@ -542,9 +647,14 @@ impl App {
             View::Preferences => prefs::view::shortcuts(
                 choices(&self.prefs).get(self.list.selected).copied(),
                 self.recording_hotkey,
-                self.editing_keyword.is_some(),
+                matches!(self.prompt, Some(Prompt::Keyword(_))),
             ),
             View::Files => files::view::shortcuts(self.file_items().get(self.list.selected)),
+            View::Snippets => {
+                crate::features::snippets::view::shortcuts(target, self.list.selected < self.snippet_items().len())
+            }
+            View::Emoji => emoji::view::shortcuts(target),
+            View::Processes => processes::view::shortcuts(!self.process_items().is_empty()),
         }
     }
 }
@@ -567,6 +677,13 @@ impl eframe::App for App {
         }
 
         self.handle_keys(ctx);
+        // CPU and memory figures stay current while processes are on screen.
+        let showing_processes =
+            self.view == View::Processes || self.view == View::Root && processes::root_query(&self.query).is_some();
+        if showing_processes && self.shared.visible.load(Ordering::SeqCst) {
+            processes::refresh(self.shared.clone(), ctx.clone());
+            ctx.request_repaint_after(processes::REFRESH_EVERY);
+        }
         if self.toast.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(TOAST_SECS)) {
             self.toast = None;
         }

@@ -2,6 +2,7 @@
 
 use crate::features::clipboard::History;
 use crate::features::files::{self, File};
+use crate::features::snippets::Snippets;
 
 pub const SELECTION: &str = "the quick brown fox";
 pub const FRONT_APP: &str = "TextEdit";
@@ -32,4 +33,12 @@ pub fn fill_files(index: &mut files::Index) {
         ("Desktop/Screenshot 2026-11-20.png", false, 10),
     ];
     index.set_files(files.into_iter().map(|(p, dir, m)| File::new(home.join(p), dir, m)).collect());
+}
+
+pub fn fill_snippets(snippets: &mut Snippets) {
+    if snippets.items.is_empty() {
+        snippets.add("Thanks", "Thanks for your message, I'll get back to you by {date}.");
+        snippets.add("Address", "12 rue de la Paix\n75002 Paris");
+        snippets.add("Signature", "Best regards,\nLucas Casado");
+    }
 }

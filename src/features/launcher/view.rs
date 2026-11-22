@@ -1,9 +1,11 @@
-//! The root list, grouped into sections: Web, Calculator, Conversion, Applications, Commands
-//! (or Results), System, Files and Change Case.
+//! The root list, grouped into sections: Processes, Web, Emoji, Calculator, Conversion,
+//! Applications, Commands (or Results), System, Windows, Snippets, Files and Change Case.
 
 use super::{Command, RootItem};
 use crate::features::apps::icons::Icons;
-use crate::features::{apps, calculator, change_case, convert, files, preferences, system, web};
+use crate::features::{
+    apps, calculator, change_case, convert, emoji, files, preferences, processes, snippets, system, web, windows,
+};
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::{ACCENT, GRAY_ICON};
 use crate::ui::widgets::{self, Icon, ListState};
@@ -16,6 +18,9 @@ fn icon(c: Command) -> Icon {
         Command::ClipboardHistory => Icon::Glyph(ACCENT, "C"),
         Command::ChangeCase => change_case::view::ICON,
         Command::SearchFiles => files::view::ICON,
+        Command::Snippets => snippets::view::ICON,
+        Command::Emoji => emoji::view::ICON,
+        Command::Processes => processes::view::ICON,
         Command::ClipboardSettings => Icon::Glyph(GRAY_ICON, "S"),
         Command::HotkeySetup => Icon::Glyph(Color32::from_rgb(170, 110, 255), "K"),
         Command::Accessibility => Icon::Glyph(Color32::from_rgb(255, 176, 50), "!"),
@@ -31,6 +36,8 @@ pub struct Context<'a> {
     pub answer: Option<&'a str>,
     /// Text selected in the app in front, previewed in case styles.
     pub selection: Option<&'a str>,
+    /// Window layouts show their global shortcut.
+    pub window_shortcuts: bool,
 }
 
 /// Draws the root items. Returns the clicked row.
@@ -46,13 +53,17 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
         let mut last_section = "";
         for (i, item) in items.iter().enumerate() {
             let section = match item {
+                RootItem::Process(_) => "Processes",
                 RootItem::Web(_) => "Web",
+                RootItem::Emoji(_) => "Emoji",
                 RootItem::Calc => "Calculator",
                 RootItem::Convert(_) => "Conversion",
                 RootItem::App(_) => "Applications",
                 RootItem::Command(_) if expression.is_empty() => "Commands",
                 RootItem::Command(_) => "Results",
                 RootItem::System(_) => "System",
+                RootItem::Window(_) => "Windows",
+                RootItem::Snippet(_) => "Snippets",
                 RootItem::File(_) => "Files",
                 RootItem::Case(_) => "Change Case",
             };
@@ -61,7 +72,9 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
                 last_section = section;
             }
             let resp = match item {
+                RootItem::Process(p) => processes::view::row(ui, list, i, p, icons),
                 RootItem::Web(search) => web::view::row(ui, list, i, search),
+                RootItem::Emoji(g) => emoji::view::row(ui, list, i, g, icons),
                 RootItem::Calc => calculator::view::row(ui, list, i, cx.answer.unwrap_or_default(), expression),
                 RootItem::Convert(c) => convert::view::row(ui, list, i, c),
                 RootItem::App(a) => {
@@ -70,6 +83,8 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
                 }
                 RootItem::Command(c) => widgets::row(ui, list, i, icon(*c), c.title(), c.subtitle(), "Command"),
                 RootItem::System(a) => system::view::row(ui, list, i, *a),
+                RootItem::Window(a) => windows::view::row(ui, list, i, *a, cx.window_shortcuts),
+                RootItem::Snippet(s) => snippets::view::root_row(ui, list, i, s),
                 RootItem::File(f) => files::view::row(ui, list, i, f, icons),
                 RootItem::Case(c) => change_case::view::root_row(ui, list, i, *c, cx.selection),
             };
@@ -83,7 +98,11 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
 
 pub fn shortcuts(item: Option<&RootItem>, target: &str) -> Vec<Shortcut> {
     match item {
+        Some(RootItem::Process(_)) => processes::view::shortcuts(true),
         Some(RootItem::Web(_)) => web::view::shortcuts(),
+        Some(RootItem::Emoji(_)) => emoji::view::shortcuts(target),
+        Some(RootItem::Window(_)) => windows::view::shortcuts(),
+        Some(RootItem::Snippet(_)) => snippets::view::root_shortcuts(target),
         // A conversion is copied and pasted like an answer.
         Some(RootItem::Calc | RootItem::Convert(_)) => calculator::view::shortcuts(target),
         Some(RootItem::App(_)) => apps::view::shortcuts(),

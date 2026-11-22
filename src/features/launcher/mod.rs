@@ -1,13 +1,18 @@
-//! The root search: the commands, plus everything else that matches the query: a keyword web
-//! search, the calculator, conversions, applications, system commands, files and case styles.
+//! The root search: the commands, plus everything else that matches the query: processes to
+//! quit, a keyword web search, emoji, the calculator, conversions, applications, system commands,
+//! window layouts, snippets, files and case styles.
 
 pub mod view;
 
 use super::apps::{App, Catalog};
 use super::convert::{self, Conversion, Rates};
+use super::emoji::{self, Glyph};
 use super::files::{self, File};
+use super::processes::{self, Process, Processes};
+use super::snippets::{self, Snippet, Snippets};
 use super::system::{self, Action};
 use super::web::{self, Engine, Search};
+use super::windows;
 use super::{calculator, change_case, change_case::Case};
 use crate::text::matches;
 
@@ -19,6 +24,9 @@ pub enum Command {
     ClipboardHistory,
     ChangeCase,
     SearchFiles,
+    Snippets,
+    Emoji,
+    Processes,
     ClipboardSettings,
     HotkeySetup,
     Accessibility,
@@ -32,6 +40,9 @@ impl Command {
             Command::ClipboardHistory => "Clipboard History",
             Command::ChangeCase => "Change Case",
             Command::SearchFiles => "Search Files",
+            Command::Snippets => "Snippets",
+            Command::Emoji => "Emoji & Symbols",
+            Command::Processes => "Running Processes",
             Command::ClipboardSettings => "Clipboard Settings",
             Command::HotkeySetup => "Use ⌘ Space for Beamstream",
             Command::Accessibility => "Allow Accessibility Access",
@@ -45,6 +56,9 @@ impl Command {
             Command::ClipboardHistory => "Search what you copied",
             Command::ChangeCase => "Convert the selected text",
             Command::SearchFiles => "Find files and folders in your home",
+            Command::Snippets => "Paste saved texts",
+            Command::Emoji => "Search and paste emoji and symbols",
+            Command::Processes => "Quit apps and processes, see CPU and memory",
             Command::ClipboardSettings => "Keep history for, primary action",
             Command::HotkeySetup => "Turn off Spotlight's shortcut",
             Command::Accessibility => "Needed to paste and read selected text",
@@ -59,6 +73,9 @@ impl Command {
             Command::ClipboardHistory => "clipboard history paste copy presse-papiers historique",
             Command::ChangeCase => "change case text casse majuscule minuscule",
             Command::SearchFiles => "files folders documents find fichiers dossiers chercher",
+            Command::Snippets => "snippets text templates signature address textes modeles",
+            Command::Emoji => "emoji symbols smiley arrow emoticone symboles fleche",
+            Command::Processes => "processes kill quit force activity monitor cpu memory processus tuer moniteur",
             Command::ClipboardSettings => "settings preferences clipboard reglages",
             Command::HotkeySetup => "hotkey shortcut spotlight cmd space raccourci",
             Command::Accessibility => "accessibility permission",
@@ -70,14 +87,20 @@ impl Command {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum RootItem {
+    /// The query is "quit" or "kill" and part of a process name.
+    Process(Process),
     /// The query starts with a search engine's keyword; or, last in the list, the whole query searched.
     Web(Search),
+    /// The query starts with ":".
+    Emoji(Glyph),
     /// The search field holds arithmetic; its answer is computed from the query.
     Calc,
     Convert(Conversion),
     App(App),
     Command(Command),
     System(Action),
+    Window(windows::Action),
+    Snippet(Snippet),
     File(File),
     Case(Case),
 }
@@ -88,32 +111,45 @@ pub struct Sources<'a> {
     pub files: &'a mut files::Index,
     pub engines: &'a [Engine],
     pub rates: &'a Rates,
+    pub snippets: &'a Snippets,
+    pub processes: &'a Processes,
 }
 
-/// What the root list shows for `query`, in order: a keyword web search, the calculator, a
-/// conversion, applications, commands, system commands, files, case styles, then the engine of
-/// a lone keyword or a web search of the whole query. `ask_accessibility` adds the permission command.
+/// What the root list shows for `query`, in order: processes for "quit …", a keyword web search,
+/// emoji for ":…", the calculator, a conversion, applications, commands, system commands, window
+/// layouts, snippets, files, case styles, then the engine of a lone keyword or a web search of
+/// the whole query. `ask_accessibility` adds the permission command.
 pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<RootItem> {
     let mut commands = vec![
         Command::ClipboardHistory,
         Command::ChangeCase,
         Command::SearchFiles,
+        Command::Snippets,
+        Command::Emoji,
+        Command::Processes,
         Command::ClipboardSettings,
         Command::HotkeySetup,
     ];
     if ask_accessibility {
-        commands.insert(3, Command::Accessibility);
+        commands.insert(6, Command::Accessibility);
     }
     commands.extend([Command::Settings, Command::Quit]);
 
     let q = query.trim();
     let mut items = Vec::new();
+    if let Some(name) = processes::root_query(q) {
+        let found = sources.processes.search(name).into_iter().take(processes::ROOT_LIMIT);
+        items.extend(found.map(RootItem::Process));
+    }
     // A keyword alone ("g") is also the start of app names, so its "Open Google" comes last.
     let (keyword_search, keyword_alone) = match web::parse(q, sources.engines) {
         Some(s) if s.terms.is_empty() => (None, Some(s)),
         found => (found, None),
     };
     items.extend(keyword_search.clone().map(RootItem::Web));
+    if q.starts_with(':') && q.len() > 1 {
+        items.extend(emoji::search(q, emoji::ROOT_LIMIT).into_iter().map(RootItem::Emoji));
+    }
     if calculator::evaluate(q).is_some() {
         items.push(RootItem::Calc);
     }
@@ -126,6 +162,11 @@ pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<Root
             .map(RootItem::Command),
     );
     items.extend(system::search(q).into_iter().map(RootItem::System));
+    items.extend(windows::search(q).into_iter().map(RootItem::Window));
+    if !q.is_empty() {
+        let found = sources.snippets.search(q).into_iter().take(snippets::ROOT_LIMIT);
+        items.extend(found.map(RootItem::Snippet));
+    }
     if q.chars().count() >= files::ROOT_MIN_CHARS {
         items.extend(sources.files.search(q, files::ROOT_LIMIT).into_iter().map(RootItem::File));
     }
@@ -144,8 +185,15 @@ mod tests {
 
     fn search(query: &str, ask_accessibility: bool, apps: &Catalog) -> Vec<RootItem> {
         let engines = web::default_engines();
-        let sources =
-            Sources { apps, files: &mut files::Index::default(), engines: &engines, rates: &Rates::default() };
+        let snippets = Snippets::with(vec![Snippet { name: "Signature".into(), text: "Lucas".into() }]);
+        let sources = Sources {
+            apps,
+            files: &mut files::Index::default(),
+            engines: &engines,
+            rates: &Rates::default(),
+            snippets: &snippets,
+            processes: &Processes::default(),
+        };
         items(query, ask_accessibility, sources)
     }
 
@@ -159,13 +207,16 @@ mod tests {
     #[test]
     fn root_items_for_query() {
         let none = Catalog::with_apps(Vec::new());
-        assert_eq!(search("", false, &none).len(), 7);
-        assert_eq!(search("", true, &none)[3], RootItem::Command(Command::Accessibility));
+        assert_eq!(search("", false, &none).len(), 10);
+        assert_eq!(search("", true, &none)[6], RootItem::Command(Command::Accessibility));
         assert_eq!(results("2+2", &none), [RootItem::Calc]);
         assert_eq!(results("snake", &none), [RootItem::Case(Case::Snake)]);
         assert_eq!(results("quitter", &none), [RootItem::Command(Command::Quit)]);
         assert_eq!(results("verrouiller", &none), [RootItem::System(Action::LockScreen)]);
         assert!(matches!(results("10 km", &none)[..], [RootItem::Convert(_)]));
+        assert_eq!(results("centrer", &none), [RootItem::Window(windows::Action::Center)]);
+        assert!(results("lucas", &none).iter().any(|i| matches!(i, RootItem::Snippet(s) if s.name == "Signature")));
+        assert!(matches!(&results(":rocket", &none)[0], RootItem::Emoji(g) if g.text == "🚀"));
     }
 
     #[test]
@@ -182,7 +233,10 @@ mod tests {
     fn apps_come_before_commands() {
         let quicktime = App { name: "QuickTime Player".into(), file_name: "QuickTime Player".into(), path: "/q.app".into() };
         let apps = Catalog::with_apps(vec![quicktime.clone()]);
-        assert_eq!(search("", false, &apps).len(), 7);
-        assert_eq!(results("qui", &apps), [RootItem::App(quicktime), RootItem::Command(Command::Quit)]);
+        assert_eq!(search("", false, &apps).len(), 10);
+        assert_eq!(
+            results("qui", &apps),
+            [RootItem::App(quicktime), RootItem::Command(Command::Processes), RootItem::Command(Command::Quit)]
+        );
     }
 }

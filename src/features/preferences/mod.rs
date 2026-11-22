@@ -16,13 +16,15 @@ const FILE: &str = "preferences.json";
 #[serde(default)]
 pub struct Preferences {
     pub hotkey: Hotkey,
+    /// ⌃⌥ arrows and letters arrange the window in front.
+    pub window_shortcuts: bool,
     /// Searched by typing their keyword first; added or removed by editing preferences.json.
     pub search_engines: Vec<Engine>,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Preferences { hotkey: Hotkey::command_space(), search_engines: web::default_engines() }
+        Preferences { hotkey: Hotkey::command_space(), window_shortcuts: true, search_engines: web::default_engines() }
     }
 }
 
@@ -72,6 +74,7 @@ pub enum LaunchAtLogin {
 pub enum Choice {
     Hotkey,
     LaunchAtLogin,
+    WindowShortcuts,
     /// The search engine at this index: changes its keyword.
     Engine(usize),
     /// Opens preferences.json to add or remove engines.
@@ -80,7 +83,7 @@ pub enum Choice {
 
 /// The settings rows, in order.
 pub fn choices(prefs: &Preferences) -> Vec<Choice> {
-    let mut rows = vec![Choice::Hotkey, Choice::LaunchAtLogin];
+    let mut rows = vec![Choice::Hotkey, Choice::LaunchAtLogin, Choice::WindowShortcuts];
     rows.extend((0..prefs.search_engines.len()).map(Choice::Engine));
     rows.push(Choice::EditEngines);
     rows

@@ -14,6 +14,12 @@ pub struct Keys {
     pub pin: bool,
     pub delete: bool,
     pub delete_all: bool,
+    /// ⌘N: a new snippet from the clipboard.
+    pub new_snippet: bool,
+    /// ⌘S: the selected clipboard entry as a snippet.
+    pub save_snippet: bool,
+    /// ⌘E: the snippets file in a text editor.
+    pub edit_file: bool,
 }
 
 /// A key pressed while a new hotkey is being typed, with its modifiers.
@@ -70,6 +76,9 @@ impl Keys {
             // ⌃⇧X before ⌃X, so the plain one does not take it.
             delete_all: i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::X),
             delete: i.consume_key(Modifiers::CTRL, Key::X),
+            new_snippet: i.consume_key(Modifiers::COMMAND, Key::N),
+            save_snippet: i.consume_key(Modifiers::COMMAND, Key::S),
+            edit_file: i.consume_key(Modifiers::COMMAND, Key::E),
         })
     }
 }

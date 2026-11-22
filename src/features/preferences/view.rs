@@ -11,6 +11,7 @@ pub const HINT: &str = "Beamstream settings";
 pub const ICON: Icon = Icon::Glyph(GRAY_ICON, "⚙");
 const HOTKEY_ICON: Icon = Icon::Glyph(Color32::from_rgb(170, 110, 255), "K");
 const LOGIN_ICON: Icon = Icon::Glyph(Color32::from_rgb(80, 190, 120), "↑");
+const WINDOWS_ICON: Icon = Icon::Glyph(Color32::from_rgb(90, 120, 200), "▣");
 
 /// What the rows show besides the saved preferences.
 pub struct State<'a> {
@@ -49,6 +50,12 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, prefs: &Preferences, state:
                     };
                     widgets::row(ui, list, i, LOGIN_ICON, "Launch at Login", "Start Beamstream when you log in", status)
                 }
+                Choice::WindowShortcuts => {
+                    widgets::section(ui, "Windows");
+                    let status = if prefs.window_shortcuts { "On" } else { "Off" };
+                    let subtitle = "⌃⌥ arrows for halves, U I J K for quarters, ↩ to maximize, C to center";
+                    widgets::row(ui, list, i, WINDOWS_ICON, "Window Shortcuts", subtitle, status)
+                }
                 Choice::Engine(n) => {
                     if n == 0 {
                         widgets::section(ui, "Web Search  ·  type the keyword, then what to search");
@@ -77,7 +84,7 @@ pub fn shortcuts(choice: Option<Choice>, recording: bool, editing_keyword: bool)
         _ if recording => vec![("Cancel".into(), "esc")],
         _ if editing_keyword => vec![("Save Keyword".into(), "↩"), ("Cancel".into(), "esc")],
         Some(Choice::Hotkey) => vec![("Change Hotkey".into(), "↩")],
-        Some(Choice::LaunchAtLogin) => vec![("Turn On or Off".into(), "↩")],
+        Some(Choice::LaunchAtLogin | Choice::WindowShortcuts) => vec![("Turn On or Off".into(), "↩")],
         Some(Choice::Engine(_)) => vec![("Change Keyword".into(), "↩")],
         Some(Choice::EditEngines) => vec![("Open in Text Editor".into(), "↩")],
         None => vec![],

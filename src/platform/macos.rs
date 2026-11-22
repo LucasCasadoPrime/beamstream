@@ -11,7 +11,8 @@ use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::ProtocolObject;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
-    NSApplication, NSPasteboard, NSPasteboardItem, NSPasteboardTypeString, NSPasteboardWriting, NSWorkspace,
+    NSApplication, NSApplicationActivationPolicy, NSPasteboard, NSPasteboardItem, NSPasteboardTypeString,
+    NSPasteboardWriting, NSRunningApplication, NSWorkspace,
 };
 use objc2_foundation::{NSArray, NSData, NSString};
 use std::ffi::c_void;
@@ -148,6 +149,46 @@ pub fn frontmost_app() -> Option<(String, i32)> {
         let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
         let name = app.localizedName().map(|n| n.to_string()).unwrap_or_default();
         Some((name, app.processIdentifier()))
+    }
+}
+
+/// An app with a Dock icon, as Running Processes shows it.
+pub struct RunningApp {
+    pub pid: i32,
+    pub name: String,
+    pub bundle: Option<std::path::PathBuf>,
+}
+
+pub fn running_apps() -> Vec<RunningApp> {
+    autoreleasepool(|_| unsafe {
+        NSWorkspace::sharedWorkspace()
+            .runningApplications()
+            .iter()
+            .filter(|app| app.activationPolicy() == NSApplicationActivationPolicy::Regular)
+            .map(|app| RunningApp {
+                pid: app.processIdentifier(),
+                name: app.localizedName().map(|n| n.to_string()).unwrap_or_default(),
+                bundle: app.bundleURL().and_then(|url| url.path()).map(|p| p.to_string().into()),
+            })
+            .collect()
+    })
+}
+
+/// Asks the process to quit (an app can still ask to save first), or with `force` stops it at once.
+pub fn stop_process(pid: i32, force: bool) -> Result<(), String> {
+    let asked = unsafe {
+        NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            .map(|app| if force { app.forceTerminate() } else { app.terminate() })
+    };
+    if asked == Some(true) {
+        return Ok(());
+    }
+    let signal = if force { "-KILL" } else { "-TERM" };
+    let out = std::process::Command::new("kill").arg(signal).arg(pid.to_string()).output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().trim_start_matches("kill: ").to_string())
     }
 }
 

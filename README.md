@@ -26,6 +26,18 @@ It runs in the background, with no Dock icon, and opens with a global hotkey.
   before anything is typed. Beamstream keeps its own index of your home folder (and iCloud Drive)
   instead of using Spotlight's: hidden files, `~/Library`, `node_modules`, build folders and whatever
   a `.gitignore` excludes are left out, and it is rebuilt in a few seconds when it is over 10 minutes old.
+- **Window layouts**: halves, quarters, maximize, center and move to the next display, for the
+  window in front. From the search (`left half`, `moitié gauche`, `centrer`) or with global
+  shortcuts: ⌃⌥←/→/↑/↓ for halves, ⌃⌥U/I/J/K for quarters, ⌃⌥↩ to maximize, ⌃⌥C to center,
+  ⌃⌥⌘← for the next display. The shortcuts can be turned off in Settings.
+- **Snippets**: saved texts pasted in two keys, from the search or the **Snippets** view.
+  ⌘N saves the clipboard as a snippet, ⌘S saves the selected clipboard history entry, ⌘E opens
+  snippets.json to edit them by hand. `{date}`, `{time}`, `{datetime}` and `{clipboard}` are filled
+  in when a snippet is pasted.
+- **Emoji & Symbols**: `:fire` in the search, or any name in the **Emoji & Symbols** view; symbols
+  (arrows, keys, quotes, math) also have French names (`flèche`, `coeur`). ↩ pastes, ⌘↩ copies.
+- **Processes**: `quit slack` or `kill chrome` in the search, or the **Running Processes** view, with
+  CPU and memory refreshed every 2 seconds. ↩ asks the app to quit, ⌘↩ force quits.
 - **System commands**: Lock Screen, Sleep, Empty Trash (asks first), Toggle Dark Mode, Toggle Mute,
   Eject All Disks. Also found in French (`verrouiller`, `veille`, `corbeille`…).
 
@@ -56,6 +68,7 @@ Open **Beamstream Settings** from the launcher:
 - **Launcher Hotkey**: press ↩, then type the new shortcut (it needs ⌘, ⌥ or ⌃). With the default
   ⌘Space, ⌥Space also works, as a backup while Spotlight still holds ⌘Space.
 - **Launch at Login**: registers Beamstream.app as a login item. Only available from the bundle.
+- **Window Shortcuts**: turns the ⌃⌥ window shortcuts on or off.
 - **Web Search**: ↩ on an engine, type its new keyword, ↩ again. To add or remove engines, choose
   **Add or Remove Search Engines** and edit `search_engines` in preferences.json; each has a
   `keyword`, a `name` and a `url` where `{query}` stands for the search terms (without `{query}`,
@@ -74,25 +87,29 @@ src/
 │   ├── web/           search engines, keywords and search addresses
 │   ├── convert/       units, currencies and exchange rates
 │   ├── system/        lock, sleep, Trash, dark mode, mute, eject
+│   ├── windows/       window layouts and their shortcuts
+│   ├── snippets/      saved texts and their variables
+│   ├── emoji/         emoji and symbol search
+│   ├── processes/     running apps and processes
 │   ├── clipboard/     history, settings, JSON store, pasteboard watcher
 │   ├── change_case/
 │   ├── calculator/
 │   └── preferences/   launcher hotkey and launch at login
 ├── ui/            shared display pieces: theme, list widgets, header and footer
-├── platform/      macOS glue: pasteboard, Accessibility, hotkeys, menu bar icon, login item, system actions
+├── platform/      macOS glue: pasteboard, Accessibility, hotkeys, menu bar icon, login item, system actions, windows
 ├── storage.rs     JSON files in Application Support
 └── text.rs        search matching and one-line previews
 ```
 
 Views only read data and return the clicked row; they never change state or call the OS.
 `cargo run -- --screenshot out.png --view clipboard --query text` renders a view to a PNG (root,
-clipboard, cases, settings, preferences, files), with the search field filled in, using sample content and without
+clipboard, cases, settings, preferences, files, snippets, emoji, processes), with the search field filled in, using sample content and without
 touching the saved history.
 
 ## Permissions
 
 - **Accessibility** (System Settings › Privacy & Security › Accessibility): needed to read the
-  selected text, to paste into other apps and to lock the screen.
+  selected text, to paste into other apps, to lock the screen and to arrange windows.
 - **Files and folders**: macOS asks once for Desktop, Documents and Downloads the first time the
   file index is built.
 - **Automation** (Privacy & Security › Automation): asked the first time Empty Trash, Eject All
@@ -103,7 +120,7 @@ touching the saved history.
 
 ## Data
 
-The clipboard history, settings, preferences, app launch counts and exchange rates are stored as JSON in
+The clipboard history, settings, preferences, snippets, app launch counts and exchange rates are stored as JSON in
 `~/Library/Application Support/Beamstream/`.
 
 ## License

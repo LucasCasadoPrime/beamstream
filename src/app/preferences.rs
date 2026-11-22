@@ -1,18 +1,35 @@
-//! Beamstream Settings actions: the launcher hotkey, opening at login and search keywords.
+//! Beamstream Settings actions: the launcher hotkey, opening at login, window shortcuts and search keywords.
 
+use super::prompt::Prompt;
 use super::{keys, App};
 use crate::features::preferences::{choices, Choice, Hotkey, LaunchAtLogin, Preferences};
-use crate::features::web;
+use crate::features::{web, windows};
 use crate::platform::hotkeys::Shortcut;
 use eframe::egui;
 
+/// The launcher hotkey's tag; window layouts come after it.
+pub(super) const LAUNCHER_TAG: usize = 0;
+
 impl App {
-    /// Registers the launcher hotkeys from the preferences and shows the main one in the menu bar.
+    /// Registers the launcher hotkeys and, when on, the window shortcuts; shows the launcher's in the menu bar.
+    /// Tag 0 is the launcher; a window layout's tag is its position in `windows::ACTIONS` plus one.
     pub(super) fn apply_hotkeys(&mut self) {
         let Some(hotkeys) = &mut self.hotkeys else { return };
-        let shortcuts: Vec<Shortcut> =
-            self.prefs.launcher_hotkeys().iter().map(|h| Shortcut { spec: h.spec(), label: h.label() }).collect();
-        let failed = hotkeys.set(&shortcuts);
+        let mut shortcuts: Vec<Shortcut> = self
+            .prefs
+            .launcher_hotkeys()
+            .iter()
+            .map(|h| Shortcut { spec: h.spec(), label: h.label(), tag: LAUNCHER_TAG })
+            .collect();
+        if self.prefs.window_shortcuts {
+            shortcuts.extend(windows::ACTIONS.iter().enumerate().map(|(i, a)| {
+                let h = a.hotkey();
+                Shortcut { spec: h.spec(), label: h.label(), tag: i + 1 }
+            }));
+        }
+        // A window shortcut taken by another app is no reason for an alert.
+        let failed: Vec<String> =
+            hotkeys.set(&shortcuts).into_iter().filter(|s| s.tag == LAUNCHER_TAG).map(|s| s.label.clone()).collect();
         self.hotkey_note = (!failed.is_empty()).then(|| format!("Could not register {}", failed.join(" and ")));
         #[cfg(target_os = "macos")]
         if let Some(tray) = &self.tray {
@@ -24,38 +41,33 @@ impl App {
         match choices(&self.prefs).get(index) {
             Some(Choice::Hotkey) => self.start_recording(),
             Some(Choice::LaunchAtLogin) => self.toggle_launch_at_login(),
-            Some(&Choice::Engine(n)) => {
-                // The new keyword is typed in the search field.
-                self.query.clear();
-                self.last_query.clear();
-                self.editing_keyword = Some(n);
+            Some(Choice::WindowShortcuts) => {
+                self.prefs.window_shortcuts = !self.prefs.window_shortcuts;
+                self.save_preferences();
+                self.apply_hotkeys();
+                self.say(if self.prefs.window_shortcuts { "Window shortcuts on" } else { "Window shortcuts off" });
             }
+            // The new keyword is typed in the search field.
+            Some(&Choice::Engine(n)) => self.start_prompt(Prompt::Keyword(n)),
             Some(Choice::EditEngines) => self.edit_preferences_file(),
             None => {}
         }
     }
 
-    /// Saves the keyword typed in the search field for the engine being edited.
-    pub(super) fn commit_keyword(&mut self) {
-        let Some(n) = self.editing_keyword else { return };
-        let keyword = self.query.trim().to_lowercase();
+    /// Answers the keyword prompt for the engine at `n`. Returns false, with the reason in the footer,
+    /// for a keyword that can't be used.
+    pub(super) fn save_keyword(&mut self, n: usize, typed: &str) -> bool {
+        let keyword = typed.to_lowercase();
         if let Some(problem) = web::keyword_problem(&keyword, &self.prefs.search_engines, n) {
             self.say(problem);
-            return;
+            return false;
         }
-        let engine = &mut self.prefs.search_engines[n];
+        let Some(engine) = self.prefs.search_engines.get_mut(n) else { return false };
         engine.keyword = keyword;
         let message = format!("Type “{} …” to search {}", engine.keyword, engine.name);
         self.save_preferences();
-        self.cancel_keyword();
         self.say(message);
-    }
-
-    pub(super) fn cancel_keyword(&mut self) {
-        if self.editing_keyword.take().is_some() {
-            self.query.clear();
-            self.last_query.clear();
-        }
+        true
     }
 
     /// Opens preferences.json in the default text editor; changes are picked up when Beamstream next opens.
