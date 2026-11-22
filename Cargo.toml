@@ -1,0 +1,30 @@
+[package]
+name = "beamstream"
+version = "0.1.0"
+license = "MIT"
+description = "A keyboard launcher for macOS: clipboard history and case conversion, summoned with a hotkey."
+edition = "2021"
+
+[[bin]]
+name = "beamstream"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.32", default-features = false, features = ["default_fonts", "glow"] }
+egui = "0.32"
+global-hotkey = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+dirs = "6"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSArray", "NSData"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSPasteboard", "NSRunningApplication", "NSWorkspace", "NSWindow", "NSResponder"] }
+core-foundation = "0.10"
+core-graphics = "0.24"
+dispatch = "0.2"
+winit = { version = "0.30", default-features = false }
+tray-icon = "0.21"

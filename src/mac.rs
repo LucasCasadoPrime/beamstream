@@ -1,0 +1,198 @@
+//! macOS glue: showing and hiding the app, the pasteboard, the frontmost app,
+//! reading the selected text and sending ⌘C / ⌘V to the app in front.
+
+#![allow(unused_unsafe, deprecated)]
+
+use core_foundation::base::{CFGetTypeID, CFRelease, CFTypeRef, TCFType};
+use core_foundation::boolean::CFBoolean;
+use core_foundation::dictionary::CFDictionary;
+use core_foundation::string::{CFString, CFStringRef};
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSApplication, NSPasteboard, NSPasteboardTypeString, NSWorkspace};
+use objc2_foundation::NSString;
+use std::ffi::c_void;
+use std::time::Duration;
+
+type AXUIElementRef = *const c_void;
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXUIElementCreateSystemWide() -> AXUIElementRef;
+    fn AXUIElementCopyAttributeValue(element: AXUIElementRef, attribute: CFStringRef, value: *mut CFTypeRef) -> i32;
+    fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, timeout: f32) -> i32;
+    fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> bool;
+    static kAXTrustedCheckOptionPrompt: CFStringRef;
+}
+
+// ---------- the app's own window ----------
+
+pub fn show_app(mtm: MainThreadMarker) {
+    let app = NSApplication::sharedApplication(mtm);
+    unsafe {
+        app.unhide(None);
+        app.activateIgnoringOtherApps(true);
+        for w in app.windows().iter() {
+            w.makeKeyAndOrderFront(None);
+        }
+    }
+}
+
+pub fn hide_app(mtm: MainThreadMarker) {
+    let app = NSApplication::sharedApplication(mtm);
+    unsafe { app.hide(None) };
+}
+
+/// Runs `f` on the main thread (now if we are on it).
+pub fn on_main(f: impl FnOnce(MainThreadMarker) + Send + 'static) {
+    if let Some(mtm) = MainThreadMarker::new() {
+        f(mtm);
+    } else {
+        dispatch::Queue::main().exec_async(move || {
+            if let Some(mtm) = MainThreadMarker::new() {
+                f(mtm);
+            }
+        });
+    }
+}
+
+// ---------- pasteboard ----------
+
+pub fn change_count() -> isize {
+    unsafe { NSPasteboard::generalPasteboard().changeCount() }
+}
+
+pub struct Clip {
+    pub text: Option<String>,
+    pub types: Vec<String>,
+}
+
+pub fn read_clipboard() -> Clip {
+    unsafe {
+        let pb = NSPasteboard::generalPasteboard();
+        let types = pb
+            .types()
+            .map(|a| a.iter().map(|t| t.to_string()).collect())
+            .unwrap_or_default();
+        let text = pb.stringForType(NSPasteboardTypeString).map(|s| s.to_string());
+        Clip { text, types }
+    }
+}
+
+pub fn write_clipboard(text: &str) -> isize {
+    unsafe {
+        let pb = NSPasteboard::generalPasteboard();
+        pb.clearContents();
+        pb.setString_forType(&NSString::from_str(text), NSPasteboardTypeString);
+        pb.changeCount()
+    }
+}
+
+// ---------- other apps ----------
+
+pub fn frontmost_app() -> Option<(String, i32)> {
+    unsafe {
+        let app = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+        let name = app.localizedName().map(|n| n.to_string()).unwrap_or_default();
+        Some((name, app.processIdentifier()))
+    }
+}
+
+pub fn accessibility_trusted(prompt: bool) -> bool {
+    unsafe {
+        if !prompt {
+            return AXIsProcessTrusted();
+        }
+        let key = CFString::wrap_under_get_rule(kAXTrustedCheckOptionPrompt);
+        let dict = CFDictionary::from_CFType_pairs(&[(key, CFBoolean::true_value())]);
+        AXIsProcessTrustedWithOptions(dict.as_concrete_TypeRef() as *const c_void)
+    }
+}
+
+unsafe fn copy_attr(element: AXUIElementRef, name: &str) -> Option<CFTypeRef> {
+    let attr = CFString::new(name);
+    let mut value: CFTypeRef = std::ptr::null();
+    let err = AXUIElementCopyAttributeValue(element, attr.as_concrete_TypeRef(), &mut value);
+    if err == 0 && !value.is_null() {
+        Some(value)
+    } else {
+        None
+    }
+}
+
+/// Selected text of the focused element, read through Accessibility.
+/// Needs Accessibility permission.
+pub fn selected_text_ax() -> Option<String> {
+    if !accessibility_trusted(false) {
+        return None;
+    }
+    unsafe {
+        let system = AXUIElementCreateSystemWide();
+        AXUIElementSetMessagingTimeout(system, crate::AX_TIMEOUT_SECS);
+        let focused = match copy_attr(system, "AXFocusedApplication") {
+            Some(app) => {
+                AXUIElementSetMessagingTimeout(app, crate::AX_TIMEOUT_SECS);
+                let el = copy_attr(app, "AXFocusedUIElement");
+                CFRelease(app);
+                el
+            }
+            None => copy_attr(system, "AXFocusedUIElement"),
+        };
+        CFRelease(system);
+        let focused = focused?;
+        let value = copy_attr(focused, "AXSelectedText");
+        CFRelease(focused);
+        let value = value?;
+        if CFGetTypeID(value) != CFString::type_id() {
+            CFRelease(value);
+            return None;
+        }
+        let s = CFString::wrap_under_create_rule(value as CFStringRef).to_string();
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
+    }
+}
+
+/// Fallback: press ⌘C in the app in front and wait for the pasteboard to change.
+pub fn selected_text_by_copy() -> Option<String> {
+    let before = change_count();
+    send_key_with_command(KEY_C);
+    for _ in 0..crate::COPY_WAIT_TRIES {
+        std::thread::sleep(Duration::from_millis(crate::COPY_WAIT_STEP_MS));
+        if change_count() != before {
+            return read_clipboard().text.filter(|t| !t.is_empty());
+        }
+    }
+    None
+}
+
+pub const KEY_C: u16 = 8;
+pub const KEY_V: u16 = 9;
+
+pub fn send_key_with_command(key: u16) {
+    use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
+    use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+    let Ok(source) = CGEventSource::new(CGEventSourceStateID::HIDSystemState) else { return };
+    for down in [true, false] {
+        if let Ok(ev) = CGEvent::new_keyboard_event(source.clone(), key, down) {
+            ev.set_flags(CGEventFlags::CGEventFlagCommand);
+            ev.post(CGEventTapLocation::HID);
+        }
+    }
+}
+
+/// Opens System Settings at the keyboard shortcuts, where Spotlight's ⌘Space can be turned off.
+pub fn open_shortcut_settings() {
+    let _ = std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
+        .spawn();
+}
+
+pub fn open_accessibility_settings() {
+    let _ = std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+        .spawn();
+}
