@@ -13,6 +13,7 @@ cargo build                      # must finish with no warnings
 cargo test                       # unit tests live next to the code, in the same file
 cargo run -- --screenshot out.png --view root --query "time"
 scripts/bundle.sh [--install]    # signed Beamstream.app; --install copies it to ~/Applications
+scripts/bundle.sh --release      # universal, Developer ID signed, notarized zip for a GitHub release
 scripts/install-extension.sh <name>
 ```
 
@@ -94,7 +95,9 @@ keep it in step with `protocol.rs` and `manifest.rs`, and add a field rather tha
 
 ## Signing and permissions
 
-`scripts/bundle.sh` signs with the first "Apple Development" identity (or
-`BEAMSTREAM_SIGN_IDENTITY`) so macOS keeps Accessibility, Automation and Files and Folders grants
-across rebuilds; an ad-hoc signature loses them on each build. `NSAppleEventsUsageDescription` in
-the generated Info.plist is required for driving Finder and System Events.
+`scripts/bundle.sh` signs with the first "Developer ID Application" identity, else the first
+"Apple Development" one (or `BEAMSTREAM_SIGN_IDENTITY`), so macOS keeps Accessibility, Automation and
+Files and Folders grants across rebuilds; an ad-hoc signature loses them on each build.
+`NSAppleEventsUsageDescription` in the generated Info.plist is required for driving Finder and
+System Events, and so is the `com.apple.security.automation.apple-events` entitlement
+(`scripts/Beamstream.entitlements`) once the hardened runtime is on for Developer ID signatures.

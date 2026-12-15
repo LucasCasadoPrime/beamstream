@@ -7,6 +7,16 @@ Beamstream is open source and extensible: anyone can add their own results and a
 [extension](#extensions), a small script in any language. Contributions are welcome, see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Install
+
+Download **Beamstream.zip** from the [latest release](https://github.com/LucasCasadoPrime/beamstream/releases/latest),
+unzip it and move **Beamstream.app** to Applications. It is signed and notarized by Apple, and runs on
+Apple Silicon and Intel Macs with macOS 13 or later.
+
+The first time, open Beamstream and allow it in System Settings › Privacy & Security ›
+Accessibility (to paste, read the selected text and arrange windows). It opens with ⌘Space, or
+⌥Space while Spotlight still uses ⌘Space; see [Permissions](#permissions).
+
 ## Features
 
 - **Applications**: type part of an app's name to find it (`code`, `vsc`, `calc`); ↩ opens it,
@@ -81,6 +91,18 @@ The bundle is signed with the first "Apple Development" identity in your keychai
 signed ad-hoc and the permission has to be granted again after each build.
 
 Requires macOS 13 or later and a recent stable Rust toolchain.
+
+### Publishing a release
+
+`scripts/bundle.sh --release` builds a universal app (Apple Silicon and Intel), signs it with a
+Developer ID Application certificate, has Apple notarize it and zips it as
+`target/release/Beamstream-<version>.zip`, ready to attach to a GitHub release: it then opens on any
+Mac without a Gatekeeper warning. It needs, once:
+
+1. a **Developer ID Application** certificate (Apple Developer Program, account holder): Xcode ›
+   Settings › Accounts › Manage Certificates › + › Developer ID Application;
+2. notarization credentials, with an app-specific password from account.apple.com:
+   `xcrun notarytool store-credentials beamstream --apple-id <Apple ID> --team-id <Team ID>`.
 
 ## Settings
 
