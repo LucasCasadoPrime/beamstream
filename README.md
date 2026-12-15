@@ -13,8 +13,9 @@ Download **Beamstream.zip** from the [latest release](https://github.com/LucasCa
 unzip it and move **Beamstream.app** to Applications. It is signed and notarized by Apple, and runs on
 Apple Silicon and Intel Macs with macOS 13 or later.
 
-The first time, open Beamstream and allow it in System Settings › Privacy & Security ›
-Accessibility (to paste, read the selected text and arrange windows). It opens with ⌘Space, or
+The first time, a short welcome tour explains what Beamstream does, sets up the hotkey and asks for
+the Accessibility permission (to paste, read the selected text and arrange windows); **Welcome Tour**
+in the search shows it again. It opens with ⌘Space, or
 ⌥Space while Spotlight still uses ⌘Space; see [Permissions](#permissions).
 
 ## Features
@@ -135,6 +136,7 @@ src/
 │   ├── emoji/         emoji and symbol search
 │   ├── processes/     running apps and processes
 │   ├── extensions/    extension.json, the result protocol and the command runner
+│   ├── welcome/       the first-launch tour
 │   ├── clipboard/     history, settings, JSON store, pasteboard watcher
 │   ├── change_case/
 │   ├── calculator/
@@ -149,7 +151,7 @@ docs/              the extension format
 
 Views only read data and return the clicked row; they never change state or call the OS.
 `cargo run -- --screenshot out.png --view clipboard --query text` renders a view to a PNG (root,
-clipboard, cases, settings, preferences, files, snippets, emoji, processes, `extension:<folder>`), with the search field filled in, using sample content and without
+clipboard, cases, settings, preferences, files, snippets, emoji, processes, `extension:<folder>`, `welcome:<1-3>`), with the search field filled in, using sample content and without
 touching the saved history.
 
 ## Permissions

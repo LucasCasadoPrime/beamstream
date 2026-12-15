@@ -15,4 +15,5 @@ pub mod processes;
 pub mod snippets;
 pub mod system;
 pub mod web;
+pub mod welcome;
 pub mod windows;

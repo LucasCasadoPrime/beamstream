@@ -16,6 +16,8 @@ const FILE: &str = "preferences.json";
 #[serde(default)]
 pub struct Preferences {
     pub hotkey: Hotkey,
+    /// The welcome tour was finished or skipped.
+    pub welcomed: bool,
     /// ⌃⌥ arrows and letters arrange the window in front.
     pub window_shortcuts: bool,
     /// Searched by typing their keyword first; added or removed by editing preferences.json.
@@ -24,7 +26,12 @@ pub struct Preferences {
 
 impl Default for Preferences {
     fn default() -> Self {
-        Preferences { hotkey: Hotkey::command_space(), window_shortcuts: true, search_engines: web::default_engines() }
+        Preferences {
+            hotkey: Hotkey::command_space(),
+            welcomed: false,
+            window_shortcuts: true,
+            search_engines: web::default_engines(),
+        }
     }
 }
 

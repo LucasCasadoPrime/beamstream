@@ -105,7 +105,7 @@ impl App {
     }
 
     /// Turns the hotkeys off so the new shortcut reaches the window instead of summoning it.
-    fn start_recording(&mut self) {
+    pub(super) fn start_recording(&mut self) {
         if let Some(hotkeys) = &mut self.hotkeys {
             hotkeys.set(&[]);
         }

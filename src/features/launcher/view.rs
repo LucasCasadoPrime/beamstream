@@ -23,6 +23,7 @@ fn icon(c: Command) -> Icon {
         Command::Emoji => emoji::view::ICON,
         Command::Processes => processes::view::ICON,
         Command::ExtensionsFolder => extensions::view::FOLDER_ICON,
+        Command::Welcome => Icon::Glyph(ACCENT, "B"),
         Command::ClipboardSettings => Icon::Glyph(GRAY_ICON, "S"),
         Command::HotkeySetup => Icon::Glyph(Color32::from_rgb(170, 110, 255), "K"),
         Command::Accessibility => Icon::Glyph(Color32::from_rgb(255, 176, 50), "!"),

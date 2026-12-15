@@ -25,7 +25,8 @@ surrounding formatting (lines up to about 120 characters).
 Unit-test the logic, then look at the result: `--screenshot <png>` renders 120 frames with sample
 content (clipboard history, files, snippets) and exits, without touching saved data. `--view` takes
 `root`, `clipboard`, `cases`, `settings`, `preferences`, `files`, `snippets`, `emoji`, `processes`
-or `extension:<folder>` (screenshot runs load extensions from the repository's `extensions/`);
+`extension:<folder>` (screenshot runs load extensions from the repository's `extensions/`) or
+`welcome:<1-3>` (a page of the first-launch tour);
 `--query` fills the search field. Read the PNG to check it.
 
 Things screenshots can't show (hotkeys, pasting, Accessibility, login items, moving windows) need

@@ -76,18 +76,7 @@ pub fn row(
     }
     let icon_center = pos2(inner.min.x + 20.0, inner.center().y);
     let icon_rect = Rect::from_center_size(icon_center, vec2(20.0, 20.0));
-    match icon {
-        Icon::Glyph(color, glyph) => {
-            p.rect_filled(icon_rect, CornerRadius::same(5), color);
-            p.text(icon_rect.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(10.5), Color32::WHITE);
-        }
-        Icon::Image(texture) => {
-            // App icons carry their own margin, so they are drawn a little larger.
-            let image_rect = Rect::from_center_size(icon_center, vec2(24.0, 24.0));
-            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            p.image(texture, image_rect, uv, Color32::WHITE);
-        }
-    }
+    paint_icon(p, icon_rect, icon);
 
     let accessory_w = if accessory.is_empty() {
         0.0
@@ -114,6 +103,23 @@ pub fn row(
         list.selected = index;
     }
     resp
+}
+
+/// Draws an icon filling `rect`: a rounded tile with its glyph, or a picture.
+pub fn paint_icon(p: &egui::Painter, rect: Rect, icon: Icon) {
+    match icon {
+        Icon::Glyph(color, glyph) => {
+            p.rect_filled(rect, CornerRadius::same((rect.width() / 4.0) as u8), color);
+            let font = FontId::proportional(rect.height() * 0.525);
+            p.text(rect.center(), Align2::CENTER_CENTER, glyph, font, Color32::WHITE);
+        }
+        Icon::Image(texture) => {
+            // App icons carry their own margin, so they are drawn a little larger.
+            let image_rect = Rect::from_center_size(rect.center(), rect.size() * 1.2);
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            p.image(texture, image_rect, uv, Color32::WHITE);
+        }
+    }
 }
 
 /// A centered message when a list has nothing to show.

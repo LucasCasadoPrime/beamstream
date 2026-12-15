@@ -1,6 +1,6 @@
 [package]
 name = "beamstream"
-version = "0.1.0"
+version = "0.1.1"
 license = "MIT"
 description = "A keyboard launcher for macOS: clipboard history and case conversion, summoned with a hotkey."
 edition = "2021"

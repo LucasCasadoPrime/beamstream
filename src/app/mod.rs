@@ -10,6 +10,7 @@ mod prompt;
 mod screenshot;
 pub mod shared;
 mod snippets;
+mod welcome;
 
 pub use screenshot::Request as ScreenshotRequest;
 
@@ -26,6 +27,7 @@ use crate::features::preferences::{self as prefs, choices, LaunchAtLogin, Prefer
 use crate::features::processes::{self, Process};
 use crate::features::snippets::Snippets;
 use crate::features::system::Action;
+use crate::features::welcome as tour;
 use crate::features::windows;
 use crate::ui::chrome::{self, Shortcut, Status};
 use crate::ui::widgets::ListState;
@@ -56,6 +58,8 @@ enum View {
     Processes,
     /// The results of `App::active_extension`.
     Extension,
+    /// The welcome tour, at `App::welcome_step`.
+    Welcome,
 }
 
 /// An action waiting for ↩ to confirm it, or esc to cancel.
@@ -93,6 +97,7 @@ impl View {
             View::Emoji => emoji::view::HINT,
             View::Processes => processes::view::HINT,
             View::Extension => "Search...",
+            View::Welcome => "",
         }
     }
 }
@@ -121,6 +126,8 @@ pub struct App {
     extensions: Vec<Extension>,
     /// The extension.json problems last reported, so each is shown once.
     extension_problems: Vec<String>,
+    /// The welcome tour's page.
+    welcome_step: usize,
     /// The extension whose own view is open, or was last.
     active_extension: Option<Extension>,
     launch_at_login: LaunchAtLogin,
@@ -160,6 +167,7 @@ impl App {
             extensions: Vec::new(),
             extension_problems: Vec::new(),
             active_extension: None,
+            welcome_step: 0,
             launch_at_login: LaunchAtLogin::Unavailable,
             screenshot: None,
             hotkey_note: None,
@@ -184,6 +192,11 @@ impl App {
                 app.prev_app = Some(demo::FRONT_APP.into());
                 let view = request.view.unwrap_or_default();
                 app.view = View::from_arg(&view);
+                // "--view welcome:<step>" shows a page of the welcome tour.
+                if let Some(step) = tour::step_from_arg(&view) {
+                    app.view = View::Welcome;
+                    app.welcome_step = step;
+                }
                 app.refresh_launch_at_login();
                 app.screenshot = Some(screenshot::Run::new(request.path));
                 app.load_extensions();
@@ -196,6 +209,9 @@ impl App {
         }
         if app.screenshot.is_none() {
             app.load_extensions();
+            if !app.prefs.welcomed {
+                app.view = View::Welcome;
+            }
         }
         app
     }
@@ -247,6 +263,10 @@ impl App {
             self.prev_app = prev_app;
             self.go(View::Root);
             self.reload_preferences();
+            // Until the tour is finished it comes back, where it was left (after allowing access, say).
+            if !self.prefs.welcomed && self.screenshot.is_none() {
+                self.view = View::Welcome;
+            }
             self.reload_snippets();
             self.load_extensions();
             apps::index::refresh(self.shared.clone(), ctx.clone());
@@ -325,6 +345,7 @@ impl App {
             View::Emoji => self.emoji_items().len(),
             View::Processes => self.process_items().len(),
             View::Extension => self.extension_items().len(),
+            View::Welcome => 0,
         }
     }
 
@@ -338,6 +359,7 @@ impl App {
             Command::Snippets => self.go(View::Snippets),
             Command::Emoji => self.go(View::Emoji),
             Command::ExtensionsFolder => self.open_extensions_folder(),
+            Command::Welcome => self.show_welcome(),
             Command::Processes => {
                 processes::refresh(self.shared.clone(), self.ctx.clone());
                 self.go(View::Processes);
@@ -439,6 +461,7 @@ impl App {
                     self.stop_process(&p, alternate);
                 }
             }
+            View::Welcome => {}
             View::Extension => {
                 let item = self.extension_items().get(index).cloned();
                 if let (Some(e), Some(item)) = (self.active_extension.clone(), item) {
@@ -469,6 +492,10 @@ impl App {
     fn handle_keys(&mut self, ctx: &egui::Context) {
         if self.recording_hotkey {
             self.record_hotkey(ctx);
+            return;
+        }
+        if self.view == View::Welcome {
+            self.welcome_keys(ctx);
             return;
         }
         if self.prompt.is_some() {
@@ -538,6 +565,15 @@ impl App {
 
     fn draw(&mut self, ui: &mut egui::Ui) {
         let (header, body, footer) = chrome::layout(ui.max_rect());
+        // The tour takes the place of the search field and the list.
+        if self.view == View::Welcome {
+            let state = self.welcome_state();
+            if let Some(click) = tour::view::draw(ui, header.union(body), &state) {
+                self.welcome_click(click);
+            }
+            chrome::footer(ui, footer, &self.status(), &self.shortcuts());
+            return;
+        }
 
         let focus = self.shared.visible.load(Ordering::SeqCst);
         let hint = self.prompt_hint().unwrap_or_else(|| match (&self.view, &self.active_extension) {
@@ -619,6 +655,8 @@ impl App {
                 }
                 None => None,
             },
+            // Drawn above, in place of the header and the list.
+            View::Welcome => None,
         };
         self.list.scroll_to_selected = false;
         if let Some(i) = clicked {
@@ -679,6 +717,7 @@ impl App {
                 Some(e) => format!("{}  ·  Extension", e.manifest.name),
                 None => "Extension".to_string(),
             },
+            View::Welcome => format!("Welcome  ·  {} of {}", self.welcome_step + 1, tour::STEPS.len()),
         })
     }
 
@@ -708,6 +747,7 @@ impl App {
             View::Emoji => emoji::view::shortcuts(target),
             View::Processes => processes::view::shortcuts(!self.process_items().is_empty()),
             View::Extension => ext::view::item_shortcuts(self.extension_items().get(self.list.selected)),
+            View::Welcome => tour::view::shortcuts(self.welcome_step, self.recording_hotkey),
         }
     }
 }

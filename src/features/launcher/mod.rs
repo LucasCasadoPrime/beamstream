@@ -29,6 +29,7 @@ pub enum Command {
     Emoji,
     Processes,
     ExtensionsFolder,
+    Welcome,
     ClipboardSettings,
     HotkeySetup,
     Accessibility,
@@ -46,6 +47,7 @@ impl Command {
             Command::Emoji => "Emoji & Symbols",
             Command::Processes => "Running Processes",
             Command::ExtensionsFolder => "Open Extensions Folder",
+            Command::Welcome => "Welcome Tour",
             Command::ClipboardSettings => "Clipboard Settings",
             Command::HotkeySetup => "Use ⌘ Space for Beamstream",
             Command::Accessibility => "Allow Accessibility Access",
@@ -63,6 +65,7 @@ impl Command {
             Command::Emoji => "Search and paste emoji and symbols",
             Command::Processes => "Quit apps and processes, see CPU and memory",
             Command::ExtensionsFolder => "Add an extension: one folder each",
+            Command::Welcome => "What Beamstream does, and its hotkey",
             Command::ClipboardSettings => "Keep history for, primary action",
             Command::HotkeySetup => "Turn off Spotlight's shortcut",
             Command::Accessibility => "Needed to paste and read selected text",
@@ -81,6 +84,7 @@ impl Command {
             Command::Emoji => "emoji symbols smiley arrow emoticone symboles fleche",
             Command::Processes => "processes kill quit force activity monitor cpu memory processus tuer moniteur",
             Command::ExtensionsFolder => "extensions plugins install add scripts installer ajouter",
+            Command::Welcome => "welcome tour help onboarding start bienvenue aide",
             Command::ClipboardSettings => "settings preferences clipboard reglages",
             Command::HotkeySetup => "hotkey shortcut spotlight cmd space raccourci",
             Command::Accessibility => "accessibility permission",
@@ -145,7 +149,7 @@ pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<Root
     if ask_accessibility {
         commands.insert(7, Command::Accessibility);
     }
-    commands.extend([Command::Settings, Command::Quit]);
+    commands.extend([Command::Settings, Command::Welcome, Command::Quit]);
 
     let q = query.trim();
     let mut items = Vec::new();
@@ -227,7 +231,7 @@ mod tests {
     #[test]
     fn root_items_for_query() {
         let none = Catalog::with_apps(Vec::new());
-        assert_eq!(search("", false, &none).len(), 11);
+        assert_eq!(search("", false, &none).len(), 12);
         assert_eq!(search("", true, &none)[7], RootItem::Command(Command::Accessibility));
         assert_eq!(results("2+2", &none), [RootItem::Calc]);
         assert_eq!(results("snake", &none), [RootItem::Case(Case::Snake)]);
@@ -253,7 +257,7 @@ mod tests {
     fn apps_come_before_commands() {
         let quicktime = App { name: "QuickTime Player".into(), file_name: "QuickTime Player".into(), path: "/q.app".into() };
         let apps = Catalog::with_apps(vec![quicktime.clone()]);
-        assert_eq!(search("", false, &apps).len(), 11);
+        assert_eq!(search("", false, &apps).len(), 12);
         assert_eq!(
             results("qui", &apps),
             [RootItem::App(quicktime), RootItem::Command(Command::Processes), RootItem::Command(Command::Quit)]
