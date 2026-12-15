@@ -7,6 +7,7 @@ pub mod view;
 use super::apps::{App, Catalog};
 use super::convert::{self, Conversion, Rates};
 use super::emoji::{self, Glyph};
+use super::extensions::{self, runner, Extension, Item};
 use super::files::{self, File};
 use super::processes::{self, Process, Processes};
 use super::snippets::{self, Snippet, Snippets};
@@ -27,6 +28,7 @@ pub enum Command {
     Snippets,
     Emoji,
     Processes,
+    ExtensionsFolder,
     ClipboardSettings,
     HotkeySetup,
     Accessibility,
@@ -43,6 +45,7 @@ impl Command {
             Command::Snippets => "Snippets",
             Command::Emoji => "Emoji & Symbols",
             Command::Processes => "Running Processes",
+            Command::ExtensionsFolder => "Open Extensions Folder",
             Command::ClipboardSettings => "Clipboard Settings",
             Command::HotkeySetup => "Use ⌘ Space for Beamstream",
             Command::Accessibility => "Allow Accessibility Access",
@@ -59,6 +62,7 @@ impl Command {
             Command::Snippets => "Paste saved texts",
             Command::Emoji => "Search and paste emoji and symbols",
             Command::Processes => "Quit apps and processes, see CPU and memory",
+            Command::ExtensionsFolder => "Add an extension: one folder each",
             Command::ClipboardSettings => "Keep history for, primary action",
             Command::HotkeySetup => "Turn off Spotlight's shortcut",
             Command::Accessibility => "Needed to paste and read selected text",
@@ -76,6 +80,7 @@ impl Command {
             Command::Snippets => "snippets text templates signature address textes modeles",
             Command::Emoji => "emoji symbols smiley arrow emoticone symboles fleche",
             Command::Processes => "processes kill quit force activity monitor cpu memory processus tuer moniteur",
+            Command::ExtensionsFolder => "extensions plugins install add scripts installer ajouter",
             Command::ClipboardSettings => "settings preferences clipboard reglages",
             Command::HotkeySetup => "hotkey shortcut spotlight cmd space raccourci",
             Command::Accessibility => "accessibility permission",
@@ -89,6 +94,8 @@ impl Command {
 pub enum RootItem {
     /// The query is "quit" or "kill" and part of a process name.
     Process(Process),
+    /// A result of the extension whose keyword starts the query.
+    ExtensionItem(Extension, Item),
     /// The query starts with a search engine's keyword; or, last in the list, the whole query searched.
     Web(Search),
     /// The query starts with ":".
@@ -100,6 +107,8 @@ pub enum RootItem {
     Command(Command),
     System(Action),
     Window(windows::Action),
+    /// An installed extension; ↩ opens its own view.
+    Extension(Extension),
     Snippet(Snippet),
     File(File),
     Case(Case),
@@ -113,6 +122,8 @@ pub struct Sources<'a> {
     pub rates: &'a Rates,
     pub snippets: &'a Snippets,
     pub processes: &'a Processes,
+    pub extensions: &'a [Extension],
+    pub extension_results: &'a runner::Results,
 }
 
 /// What the root list shows for `query`, in order: processes for "quit …", a keyword web search,
@@ -127,11 +138,12 @@ pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<Root
         Command::Snippets,
         Command::Emoji,
         Command::Processes,
+        Command::ExtensionsFolder,
         Command::ClipboardSettings,
         Command::HotkeySetup,
     ];
     if ask_accessibility {
-        commands.insert(6, Command::Accessibility);
+        commands.insert(7, Command::Accessibility);
     }
     commands.extend([Command::Settings, Command::Quit]);
 
@@ -140,6 +152,11 @@ pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<Root
     if let Some(name) = processes::root_query(q) {
         let found = sources.processes.search(name).into_iter().take(processes::ROOT_LIMIT);
         items.extend(found.map(RootItem::Process));
+    }
+    if let Some((ext, _)) = extensions::route(query, sources.extensions) {
+        let latest = sources.extension_results.latest(&ext.id);
+        let found = latest.items.iter().take(extensions::ROOT_LIMIT);
+        items.extend(found.map(|item| RootItem::ExtensionItem(ext.clone(), item.clone())));
     }
     // A keyword alone ("g") is also the start of app names, so its "Open Google" comes last.
     let (keyword_search, keyword_alone) = match web::parse(q, sources.engines) {
@@ -163,6 +180,7 @@ pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<Root
     );
     items.extend(system::search(q).into_iter().map(RootItem::System));
     items.extend(windows::search(q).into_iter().map(RootItem::Window));
+    items.extend(extensions::search(sources.extensions, q).into_iter().cloned().map(RootItem::Extension));
     if !q.is_empty() {
         let found = sources.snippets.search(q).into_iter().take(snippets::ROOT_LIMIT);
         items.extend(found.map(RootItem::Snippet));
@@ -193,6 +211,8 @@ mod tests {
             rates: &Rates::default(),
             snippets: &snippets,
             processes: &Processes::default(),
+            extensions: &[],
+            extension_results: &runner::Results::default(),
         };
         items(query, ask_accessibility, sources)
     }
@@ -207,8 +227,8 @@ mod tests {
     #[test]
     fn root_items_for_query() {
         let none = Catalog::with_apps(Vec::new());
-        assert_eq!(search("", false, &none).len(), 10);
-        assert_eq!(search("", true, &none)[6], RootItem::Command(Command::Accessibility));
+        assert_eq!(search("", false, &none).len(), 11);
+        assert_eq!(search("", true, &none)[7], RootItem::Command(Command::Accessibility));
         assert_eq!(results("2+2", &none), [RootItem::Calc]);
         assert_eq!(results("snake", &none), [RootItem::Case(Case::Snake)]);
         assert_eq!(results("quitter", &none), [RootItem::Command(Command::Quit)]);
@@ -233,7 +253,7 @@ mod tests {
     fn apps_come_before_commands() {
         let quicktime = App { name: "QuickTime Player".into(), file_name: "QuickTime Player".into(), path: "/q.app".into() };
         let apps = Catalog::with_apps(vec![quicktime.clone()]);
-        assert_eq!(search("", false, &apps).len(), 10);
+        assert_eq!(search("", false, &apps).len(), 11);
         assert_eq!(
             results("qui", &apps),
             [RootItem::App(quicktime), RootItem::Command(Command::Processes), RootItem::Command(Command::Quit)]

@@ -39,6 +39,10 @@ pub fn text_rgba(text: &str, size: usize) -> Option<Vec<u8>> {
         // The value of NSFontAttributeName.
         let key = NSString::from_str("NSFont");
         let _: () = msg_send![&*attributes, setObject: &*font, forKey: &*key];
+        // White, for plain text on the dark rows; emoji keep their own colors.
+        let white: Option<Retained<AnyObject>> = msg_send![class!(NSColor), whiteColor];
+        let color_key = NSString::from_str("NSColor");
+        let _: () = msg_send![&*attributes, setObject: &*white?, forKey: &*color_key];
         let measured: NSSize = msg_send![&*string, sizeWithAttributes: &*attributes];
         let at = NSPoint::new((size as f64 - measured.width) / 2.0, (size as f64 - measured.height) / 2.0);
         let _: () = msg_send![&*string, drawAtPoint: at, withAttributes: &*attributes];

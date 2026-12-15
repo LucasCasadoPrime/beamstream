@@ -3,6 +3,10 @@
 A keyboard launcher for macOS, written in Rust with [egui](https://github.com/emilk/egui).
 It runs in the background, with no Dock icon, and opens with a global hotkey.
 
+Beamstream is open source and extensible: anyone can add their own results and actions with an
+[extension](#extensions), a small script in any language. Contributions are welcome, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Features
 
 - **Applications**: type part of an app's name to find it (`code`, `vsc`, `calc`); ↩ opens it,
@@ -40,6 +44,23 @@ It runs in the background, with no Dock icon, and opens with a global hotkey.
   CPU and memory refreshed every 2 seconds. ↩ asks the app to quit, ⌘↩ force quits.
 - **System commands**: Lock Screen, Sleep, Empty Trash (asks first), Toggle Dark Mode, Toggle Mute,
   Eject All Disks. Also found in French (`verrouiller`, `veille`, `corbeille`…).
+
+## Extensions
+
+An extension is a folder with an `extension.json` and a command in any language (shell, Python,
+Node, Swift…). Beamstream runs the command with what you type and shows the results it prints as
+JSON; ↩ and ⌘↩ open, copy, paste or run what the extension says.
+
+```sh
+scripts/install-extension.sh world-clock    # then type "time tok" in Beamstream
+```
+
+- [docs/extensions.md](docs/extensions.md): how to write one, in a few minutes.
+- [extensions/](extensions): the extensions shared so far (World Clock, UUID Generator, Hello World).
+- **Open Extensions Folder** in Beamstream shows where installed extensions live:
+  `~/Library/Application Support/Beamstream/extensions/`.
+
+Extensions run with your permissions, like any script: read one before installing it.
 
 ## Build
 
@@ -91,19 +112,22 @@ src/
 │   ├── snippets/      saved texts and their variables
 │   ├── emoji/         emoji and symbol search
 │   ├── processes/     running apps and processes
+│   ├── extensions/    extension.json, the result protocol and the command runner
 │   ├── clipboard/     history, settings, JSON store, pasteboard watcher
 │   ├── change_case/
 │   ├── calculator/
 │   └── preferences/   launcher hotkey and launch at login
 ├── ui/            shared display pieces: theme, list widgets, header and footer
 ├── platform/      macOS glue: pasteboard, Accessibility, hotkeys, menu bar icon, login item, system actions, windows
+extensions/        community extensions, one folder each
+docs/              the extension format
 ├── storage.rs     JSON files in Application Support
 └── text.rs        search matching and one-line previews
 ```
 
 Views only read data and return the clicked row; they never change state or call the OS.
 `cargo run -- --screenshot out.png --view clipboard --query text` renders a view to a PNG (root,
-clipboard, cases, settings, preferences, files, snippets, emoji, processes), with the search field filled in, using sample content and without
+clipboard, cases, settings, preferences, files, snippets, emoji, processes, `extension:<folder>`), with the search field filled in, using sample content and without
 touching the saved history.
 
 ## Permissions
@@ -122,6 +146,11 @@ touching the saved history.
 
 The clipboard history, settings, preferences, snippets, app launch counts and exchange rates are stored as JSON in
 `~/Library/Application Support/Beamstream/`.
+
+## Contributing
+
+Share an extension, fix a bug or add a feature: [CONTRIBUTING.md](CONTRIBUTING.md) explains how.
+[CLAUDE.md](CLAUDE.md) describes the code's rules for Claude Code and other contributors.
 
 ## License
 

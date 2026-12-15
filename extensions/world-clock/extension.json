@@ -1,0 +1,7 @@
+{
+  "name": "World Clock",
+  "description": "The time in cities around the world",
+  "keyword": "time",
+  "icon": "🕐",
+  "command": "./clock.sh"
+}

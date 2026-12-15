@@ -3,6 +3,7 @@
 use crate::features::apps::Catalog;
 use crate::features::clipboard::History;
 use crate::features::convert::Rates;
+use crate::features::extensions::runner::Results;
 use crate::features::files;
 use crate::features::processes::Processes;
 use std::collections::VecDeque;
@@ -26,6 +27,8 @@ pub struct Shared {
     pub files: Mutex<files::Index>,
     pub rates: Mutex<Rates>,
     pub processes: Mutex<Processes>,
+    /// The latest results of each extension.
+    pub extension_results: Mutex<Results>,
     pub summon: Mutex<Summon>,
     pub visible: AtomicBool,
     /// Pasteboard change count of our own last write.
@@ -44,6 +47,7 @@ impl Shared {
             files: Mutex::new(files::Index::default()),
             rates: Mutex::new(rates),
             processes: Mutex::new(Processes::default()),
+            extension_results: Mutex::new(Results::default()),
             summon: Mutex::new(Summon::default()),
             visible: AtomicBool::new(true),
             own_change: AtomicIsize::new(-1),

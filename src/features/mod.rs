@@ -7,6 +7,7 @@ pub mod change_case;
 pub mod clipboard;
 pub mod convert;
 pub mod emoji;
+pub mod extensions;
 pub mod files;
 pub mod launcher;
 pub mod preferences;

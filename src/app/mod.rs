@@ -3,6 +3,7 @@
 
 mod demo;
 mod effects;
+mod extensions;
 mod keys;
 mod preferences;
 mod prompt;
@@ -18,6 +19,7 @@ use crate::features::clipboard::{self, settings, settings_view, Entry, History, 
 use crate::features::calculator;
 use crate::features::convert::{self, Rates};
 use crate::features::emoji::{self, Glyph};
+use crate::features::extensions::{self as ext, Extension};
 use crate::features::files::{self, File};
 use crate::features::launcher::{self, Command, RootItem, Sources};
 use crate::features::preferences::{self as prefs, choices, LaunchAtLogin, Preferences};
@@ -52,6 +54,8 @@ enum View {
     Snippets,
     Emoji,
     Processes,
+    /// The results of `App::active_extension`.
+    Extension,
 }
 
 /// An action waiting for ↩ to confirm it, or esc to cancel.
@@ -88,6 +92,7 @@ impl View {
             View::Snippets => crate::features::snippets::view::HINT,
             View::Emoji => emoji::view::HINT,
             View::Processes => processes::view::HINT,
+            View::Extension => "Search...",
         }
     }
 }
@@ -112,6 +117,12 @@ pub struct App {
     /// What the search field is taking instead of a search, if anything.
     prompt: Option<Prompt>,
     snippets: Snippets,
+    /// Installed extensions, reread each time the launcher opens.
+    extensions: Vec<Extension>,
+    /// The extension.json problems last reported, so each is shown once.
+    extension_problems: Vec<String>,
+    /// The extension whose own view is open, or was last.
+    active_extension: Option<Extension>,
     launch_at_login: LaunchAtLogin,
     screenshot: Option<screenshot::Run>,
     hotkey_note: Option<String>,
@@ -146,6 +157,9 @@ impl App {
             recording_hotkey: false,
             prompt: None,
             snippets: Snippets::load(persist),
+            extensions: Vec::new(),
+            extension_problems: Vec::new(),
+            active_extension: None,
             launch_at_login: LaunchAtLogin::Unavailable,
             screenshot: None,
             hotkey_note: None,
@@ -168,11 +182,20 @@ impl App {
                 demo::fill_snippets(&mut app.snippets);
                 app.selection = Some(demo::SELECTION.into());
                 app.prev_app = Some(demo::FRONT_APP.into());
-                app.view = View::from_arg(request.view.as_deref().unwrap_or_default());
+                let view = request.view.unwrap_or_default();
+                app.view = View::from_arg(&view);
                 app.refresh_launch_at_login();
-                app.query = request.query.unwrap_or_default();
                 app.screenshot = Some(screenshot::Run::new(request.path));
+                app.load_extensions();
+                // "--view extension:<folder>" shows that extension's results.
+                if let Some(ext) = view.strip_prefix("extension:").and_then(|id| app.extensions.iter().find(|e| e.id == id)) {
+                    app.open_extension(ext.clone());
+                }
+                app.query = request.query.unwrap_or_default();
             }
+        }
+        if app.screenshot.is_none() {
+            app.load_extensions();
         }
         app
     }
@@ -225,6 +248,7 @@ impl App {
             self.go(View::Root);
             self.reload_preferences();
             self.reload_snippets();
+            self.load_extensions();
             apps::index::refresh(self.shared.clone(), ctx.clone());
             files::index::refresh(self.shared.clone(), ctx.clone());
             convert::rates::refresh(self.shared.clone());
@@ -263,6 +287,8 @@ impl App {
             rates: &self.shared.rates.lock().unwrap(),
             snippets: &self.snippets,
             processes: &self.shared.processes.lock().unwrap(),
+            extensions: &self.extensions,
+            extension_results: &self.shared.extension_results.lock().unwrap(),
         };
         launcher::items(&self.query, ask_accessibility, sources)
     }
@@ -298,6 +324,7 @@ impl App {
             View::Snippets => self.snippet_items().len(),
             View::Emoji => self.emoji_items().len(),
             View::Processes => self.process_items().len(),
+            View::Extension => self.extension_items().len(),
         }
     }
 
@@ -310,6 +337,7 @@ impl App {
             Command::SearchFiles => self.go(View::Files),
             Command::Snippets => self.go(View::Snippets),
             Command::Emoji => self.go(View::Emoji),
+            Command::ExtensionsFolder => self.open_extensions_folder(),
             Command::Processes => {
                 processes::refresh(self.shared.clone(), self.ctx.clone());
                 self.go(View::Processes);
@@ -351,6 +379,8 @@ impl App {
         match self.view {
             View::Root => match self.root_items().get(index).cloned() {
                 Some(RootItem::Process(p)) => self.stop_process(&p, alternate),
+                Some(RootItem::ExtensionItem(e, item)) => self.use_extension_item(&e, &item, alternate),
+                Some(RootItem::Extension(e)) => self.open_extension(e),
                 Some(RootItem::Web(search)) => self.open_url(&search.url()),
                 Some(RootItem::Emoji(g)) => self.use_glyph(&g, alternate),
                 // ↩ opens the app, ⌘↩ shows it in Finder.
@@ -407,6 +437,12 @@ impl App {
             View::Processes => {
                 if let Some(p) = self.process_items().get(index).cloned() {
                     self.stop_process(&p, alternate);
+                }
+            }
+            View::Extension => {
+                let item = self.extension_items().get(index).cloned();
+                if let (Some(e), Some(item)) = (self.active_extension.clone(), item) {
+                    self.use_extension_item(&e, &item, alternate);
                 }
             }
         }
@@ -504,7 +540,10 @@ impl App {
         let (header, body, footer) = chrome::layout(ui.max_rect());
 
         let focus = self.shared.visible.load(Ordering::SeqCst);
-        let hint = self.prompt_hint().unwrap_or_else(|| self.view.hint().to_string());
+        let hint = self.prompt_hint().unwrap_or_else(|| match (&self.view, &self.active_extension) {
+            (View::Extension, Some(e)) => format!("Search {}...", e.manifest.name),
+            _ => self.view.hint().to_string(),
+        });
         if chrome::header(ui, header, self.view != View::Root, &mut self.query, &hint, focus) {
             self.go(View::Root);
         }
@@ -571,6 +610,15 @@ impl App {
                 let items = self.process_items();
                 processes::view::draw(&mut body_ui, &mut self.list, &items, &mut self.icons)
             }
+            View::Extension => match self.active_extension.clone() {
+                Some(e) => {
+                    let all = self.shared.extension_results.lock().unwrap();
+                    let latest = all.latest(&e.id);
+                    let results = ext::view::Results { items: latest.items, error: latest.error, running: latest.running };
+                    ext::view::draw(&mut body_ui, &mut self.list, &e, &results, &mut self.icons)
+                }
+                None => None,
+            },
         };
         self.list.scroll_to_selected = false;
         if let Some(i) = clicked {
@@ -627,6 +675,10 @@ impl App {
                 let n = self.shared.processes.lock().unwrap().list.len();
                 format!("Running Processes  ·  {n}")
             }
+            View::Extension => match &self.active_extension {
+                Some(e) => format!("{}  ·  Extension", e.manifest.name),
+                None => "Extension".to_string(),
+            },
         })
     }
 
@@ -655,6 +707,7 @@ impl App {
             }
             View::Emoji => emoji::view::shortcuts(target),
             View::Processes => processes::view::shortcuts(!self.process_items().is_empty()),
+            View::Extension => ext::view::item_shortcuts(self.extension_items().get(self.list.selected)),
         }
     }
 }
@@ -684,6 +737,7 @@ impl eframe::App for App {
             processes::refresh(self.shared.clone(), ctx.clone());
             ctx.request_repaint_after(processes::REFRESH_EVERY);
         }
+        self.run_visible_extension();
         if self.toast.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(TOAST_SECS)) {
             self.toast = None;
         }

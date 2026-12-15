@@ -4,7 +4,8 @@
 use super::{Command, RootItem};
 use crate::features::apps::icons::Icons;
 use crate::features::{
-    apps, calculator, change_case, convert, emoji, files, preferences, processes, snippets, system, web, windows,
+    apps, calculator, change_case, convert, emoji, extensions, files, preferences, processes, snippets, system, web,
+    windows,
 };
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::{ACCENT, GRAY_ICON};
@@ -21,6 +22,7 @@ fn icon(c: Command) -> Icon {
         Command::Snippets => snippets::view::ICON,
         Command::Emoji => emoji::view::ICON,
         Command::Processes => processes::view::ICON,
+        Command::ExtensionsFolder => extensions::view::FOLDER_ICON,
         Command::ClipboardSettings => Icon::Glyph(GRAY_ICON, "S"),
         Command::HotkeySetup => Icon::Glyph(Color32::from_rgb(170, 110, 255), "K"),
         Command::Accessibility => Icon::Glyph(Color32::from_rgb(255, 176, 50), "!"),
@@ -54,6 +56,7 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
         for (i, item) in items.iter().enumerate() {
             let section = match item {
                 RootItem::Process(_) => "Processes",
+                RootItem::ExtensionItem(ext, _) => ext.manifest.name.as_str(),
                 RootItem::Web(_) => "Web",
                 RootItem::Emoji(_) => "Emoji",
                 RootItem::Calc => "Calculator",
@@ -63,6 +66,7 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
                 RootItem::Command(_) => "Results",
                 RootItem::System(_) => "System",
                 RootItem::Window(_) => "Windows",
+                RootItem::Extension(_) => "Extensions",
                 RootItem::Snippet(_) => "Snippets",
                 RootItem::File(_) => "Files",
                 RootItem::Case(_) => "Change Case",
@@ -73,6 +77,7 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
             }
             let resp = match item {
                 RootItem::Process(p) => processes::view::row(ui, list, i, p, icons),
+                RootItem::ExtensionItem(_, item) => extensions::view::item_row(ui, list, i, item, icons),
                 RootItem::Web(search) => web::view::row(ui, list, i, search),
                 RootItem::Emoji(g) => emoji::view::row(ui, list, i, g, icons),
                 RootItem::Calc => calculator::view::row(ui, list, i, cx.answer.unwrap_or_default(), expression),
@@ -84,6 +89,7 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
                 RootItem::Command(c) => widgets::row(ui, list, i, icon(*c), c.title(), c.subtitle(), "Command"),
                 RootItem::System(a) => system::view::row(ui, list, i, *a),
                 RootItem::Window(a) => windows::view::row(ui, list, i, *a, cx.window_shortcuts),
+                RootItem::Extension(ext) => extensions::view::extension_row(ui, list, i, ext, icons),
                 RootItem::Snippet(s) => snippets::view::root_row(ui, list, i, s),
                 RootItem::File(f) => files::view::row(ui, list, i, f, icons),
                 RootItem::Case(c) => change_case::view::root_row(ui, list, i, *c, cx.selection),
@@ -99,6 +105,8 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
 pub fn shortcuts(item: Option<&RootItem>, target: &str) -> Vec<Shortcut> {
     match item {
         Some(RootItem::Process(_)) => processes::view::shortcuts(true),
+        Some(RootItem::ExtensionItem(_, item)) => extensions::view::item_shortcuts(Some(item)),
+        Some(RootItem::Extension(_)) => vec![("Open Extension".into(), "↩")],
         Some(RootItem::Web(_)) => web::view::shortcuts(),
         Some(RootItem::Emoji(_)) => emoji::view::shortcuts(target),
         Some(RootItem::Window(_)) => windows::view::shortcuts(),

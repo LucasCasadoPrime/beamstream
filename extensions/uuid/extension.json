@@ -1,0 +1,7 @@
+{
+  "name": "UUID Generator",
+  "description": "New random UUIDs, pasted or copied",
+  "keyword": "uuid",
+  "icon": "🎲",
+  "command": "./uuid.sh"
+}
