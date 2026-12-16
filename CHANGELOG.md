@@ -9,7 +9,8 @@ behavior. Releases: https://github.com/getbeamstream/beamstream/releases
 - tray-icon 0.28, which drops a vulnerable glib (only ever built on Linux, never in the macOS app).
 
 ### Changed
-- Updated serde, ignore, dirs 7 and actions/checkout 7.
+- Updated serde, serde_json, ignore, dirs 7, core-graphics 0.25 and actions/checkout 7. Pasting and
+  window layouts were checked live with core-graphics 0.25.
 
 ## 0.1.1 — 2026-12-16
 
