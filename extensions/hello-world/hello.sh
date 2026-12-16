@@ -14,7 +14,7 @@ cat <<JSON
       "subtitle": "↩ copies the greeting, ⌘↩ opens the extension docs",
       "icon": "👋",
       "action": { "type": "copy", "text": "Hello, $name!", "label": "Copy Greeting" },
-      "alt": { "type": "open", "target": "https://github.com/LucasCasadoPrime/beamstream/blob/main/docs/extensions.md", "label": "Open Docs" }
+      "alt": { "type": "open", "target": "https://github.com/getbeamstream/beamstream/blob/main/docs/extensions.md", "label": "Open Docs" }
     }
   ]
 }

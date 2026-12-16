@@ -18,7 +18,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 NAME=Beamstream
-BUNDLE_ID=io.github.lucascasadoprime.beamstream
+BUNDLE_ID=io.github.getbeamstream.beamstream
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 APP="target/release/$NAME.app"
 MODE=${1:-}

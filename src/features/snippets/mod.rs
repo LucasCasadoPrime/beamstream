@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn search_names_first() {
-        let mut s = Snippets::with(vec![snippet("Address", "12 rue de la Paix"), snippet("Signature", "Lucas, address below")]);
+        let mut s = Snippets::with(vec![snippet("Address", "12 rue de la Paix"), snippet("Signature", "Camille, address below")]);
         assert_eq!(s.search("addr").iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Address", "Signature"]);
         assert_eq!(s.search("paix").len(), 1);
         assert_eq!(s.search("").len(), 2);

@@ -39,6 +39,6 @@ pub fn fill_snippets(snippets: &mut Snippets) {
     if snippets.items.is_empty() {
         snippets.add("Thanks", "Thanks for your message, I'll get back to you by {date}.");
         snippets.add("Address", "12 rue de la Paix\n75002 Paris");
-        snippets.add("Signature", "Best regards,\nLucas Casado");
+        snippets.add("Signature", "Best regards,\nCamille Martin");
     }
 }

@@ -207,7 +207,7 @@ mod tests {
 
     fn search(query: &str, ask_accessibility: bool, apps: &Catalog) -> Vec<RootItem> {
         let engines = web::default_engines();
-        let snippets = Snippets::with(vec![Snippet { name: "Signature".into(), text: "Lucas".into() }]);
+        let snippets = Snippets::with(vec![Snippet { name: "Signature".into(), text: "Camille".into() }]);
         let sources = Sources {
             apps,
             files: &mut files::Index::default(),
@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(results("verrouiller", &none), [RootItem::System(Action::LockScreen)]);
         assert!(matches!(results("10 km", &none)[..], [RootItem::Convert(_)]));
         assert_eq!(results("centrer", &none), [RootItem::Window(windows::Action::Center)]);
-        assert!(results("lucas", &none).iter().any(|i| matches!(i, RootItem::Snippet(s) if s.name == "Signature")));
+        assert!(results("camille", &none).iter().any(|i| matches!(i, RootItem::Snippet(s) if s.name == "Signature")));
         assert!(matches!(&results(":rocket", &none)[0], RootItem::Emoji(g) if g.text == "🚀"));
     }
 
