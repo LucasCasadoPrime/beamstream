@@ -323,7 +323,7 @@ impl App {
             processes: &self.shared.processes.lock().unwrap(),
             extensions: &self.extensions,
             extension_results: &self.shared.extension_results.lock().unwrap(),
-            ai_model: ai_model.as_deref(),
+            ai_model: ai_model.as_ref().map(|m| m.name.as_str()),
             has_selection: self.selection.as_ref().is_some_and(|s| !s.trim().is_empty()),
         };
         launcher::items(&self.query, ask_accessibility, sources)
@@ -610,7 +610,8 @@ impl App {
             (View::Ai, _) if !self.shared.ai.lock().unwrap().messages.is_empty() => llm::view::FOLLOW_UP_HINT.to_string(),
             _ => self.view.hint().to_string(),
         });
-        if chrome::header(ui, header, self.view != View::Root, &mut self.query, &hint, focus) {
+        let secret = matches!(self.prompt, Some(Prompt::ApiKey(_)));
+        if chrome::header(ui, header, self.view != View::Root, &mut self.query, &hint, focus, secret) {
             self.go(View::Root);
         }
         if self.query != self.last_query {
@@ -632,7 +633,7 @@ impl App {
                     answer: answer.as_deref(),
                     selection: self.selection.as_deref(),
                     window_shortcuts: self.prefs.window_shortcuts,
-                    ai_model: ai_model.as_deref(),
+                    ai_model: ai_model.as_ref().map(|m| m.name.as_str()),
                 };
                 launcher::view::draw(&mut body_ui, &mut self.list, &items, &cx, &mut self.icons)
             }
@@ -658,6 +659,10 @@ impl App {
                         _ => None,
                     },
                     ai_models: &ai_models,
+                    editing_key: match self.prompt {
+                        Some(Prompt::ApiKey(p)) => Some((p, self.query.as_str())),
+                        _ => None,
+                    },
                 };
                 prefs::view::draw(&mut body_ui, &mut self.list, &self.prefs, &state)
             }
@@ -692,7 +697,8 @@ impl App {
             View::Ai => {
                 let conversation = self.shared.ai.lock().unwrap().clone();
                 let models = self.shared.ai_models.lock().unwrap().clone();
-                llm::view::draw(&mut body_ui, &conversation, &models);
+                let model = conversation.model.clone().or_else(|| self.ai_model());
+                llm::view::draw(&mut body_ui, &conversation, &models, model.as_ref());
                 None
             }
             // Drawn above, in place of the header and the list.
@@ -760,7 +766,7 @@ impl App {
             View::Welcome => format!("Welcome  ·  {} of {}", self.welcome_step + 1, tour::STEPS.len()),
             View::Ai => {
                 let c = self.shared.ai.lock().unwrap();
-                let model = if c.model.is_empty() { self.ai_model().unwrap_or_else(|| "Ollama".into()) } else { c.model.clone() };
+                let model = c.model.clone().or_else(|| self.ai_model()).map_or_else(|| "No model".to_string(), |m| m.name);
                 if c.is_busy() {
                     format!("AI  ·  {model}  ·  answering…")
                 } else {
@@ -788,6 +794,7 @@ impl App {
                 choices(&self.prefs, &self.shared.ai_models.lock().unwrap()).get(self.list.selected).copied(),
                 self.recording_hotkey,
                 matches!(self.prompt, Some(Prompt::Keyword(_))),
+                matches!(self.prompt, Some(Prompt::ApiKey(_))),
             ),
             View::Files => files::view::shortcuts(self.file_items().get(self.list.selected)),
             View::Snippets => {

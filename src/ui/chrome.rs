@@ -26,8 +26,9 @@ pub fn layout(full: Rect) -> (Rect, Rect, Rect) {
     (header, body, footer)
 }
 
-/// Draws the back button (when `back`) and the search field. Returns true when back was clicked.
-pub fn header(ui: &mut egui::Ui, rect: Rect, back: bool, query: &mut String, hint: &str, focus: bool) -> bool {
+/// Draws the back button (when `back`) and the search field, its text hidden when `secret`.
+/// Returns true when back was clicked.
+pub fn header(ui: &mut egui::Ui, rect: Rect, back: bool, query: &mut String, hint: &str, focus: bool, secret: bool) -> bool {
     let mut x = rect.min.x + 18.0;
     let mut back_clicked = false;
     if back {
@@ -46,6 +47,7 @@ pub fn header(ui: &mut egui::Ui, rect: Rect, back: bool, query: &mut String, hin
         .font(FontId::proportional(18.0))
         .text_color(TEXT)
         .hint_text(RichText::new(hint).color(SUBTEXT).size(18.0))
+        .password(secret)
         .desired_width(field.width());
     let resp = child.add(edit);
     if focus && !resp.has_focus() {

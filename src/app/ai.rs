@@ -3,7 +3,7 @@
 
 use super::keys::{self, Keys};
 use super::{App, View};
-use crate::features::ai::{self as llm, runner, Models, Task};
+use crate::features::ai::{self as llm, runner, Model, Provider, Status, Task};
 use eframe::egui;
 use std::time::Duration;
 
@@ -13,9 +13,9 @@ const OLLAMA_START_WAIT: Duration = Duration::from_secs(4);
 const SUGGESTED_PULL: &str = "ollama pull gemma3";
 
 impl App {
-    /// The model that answers, when Ollama has one installed.
-    pub(super) fn ai_model(&self) -> Option<String> {
-        llm::choose_model(&self.prefs.ai.model, self.shared.ai_models.lock().unwrap().list())
+    /// The model that answers: the chosen one, else the first that can.
+    pub(super) fn ai_model(&self) -> Option<Model> {
+        llm::choose_model(&self.prefs.ai, &self.shared.ai_models.lock().unwrap())
     }
 
     /// Checks in the background which models Ollama has.
@@ -45,7 +45,7 @@ impl App {
         if first.is_empty() {
             return;
         }
-        let generation = self.shared.ai.lock().unwrap().start(&model, task, first);
+        let generation = self.shared.ai.lock().unwrap().start(model, task, first);
         self.request_answer(generation);
     }
 
@@ -77,7 +77,8 @@ impl App {
     fn ai_enter(&mut self) {
         let typed = self.query.trim().to_string();
         if typed.is_empty() {
-            if *self.shared.ai_models.lock().unwrap() == Models::NotRunning {
+            let models = self.shared.ai_models.lock().unwrap().clone();
+            if models.ollama == Status::NotRunning && models.all().is_empty() {
                 self.open_ollama();
             }
             return;
@@ -132,24 +133,53 @@ impl App {
         }
     }
 
-    /// Settings: the installed model at `n` answers from now on.
+    /// Settings: the model at `n` of every provider's models answers from now on.
     pub(super) fn choose_ai_model(&mut self, n: usize) {
-        let Some(name) = self.shared.ai_models.lock().unwrap().list().get(n).cloned() else { return };
-        self.prefs.ai.model = name.clone();
+        let Some(model) = self.shared.ai_models.lock().unwrap().all().get(n).cloned() else { return };
+        self.prefs.ai.provider = model.provider;
+        self.prefs.ai.model = model.name.clone();
         self.save_preferences();
-        self.say(format!("{name} answers your AI questions"));
+        self.say(format!("{} answers your AI questions", model.name));
+    }
+
+    /// Answers the API key prompt: saves the key in the keychain, or removes it when nothing was
+    /// typed, then lists the provider's models with it. Returns false to keep the prompt open.
+    pub(super) fn save_api_key(&mut self, provider: Provider, typed: &str) -> bool {
+        let Some(account) = provider.key_account() else { return true };
+        let key = typed.trim();
+        #[cfg(target_os = "macos")]
+        {
+            use crate::platform::keychain;
+            if key.is_empty() {
+                keychain::delete(account);
+                self.say(format!("{} API key removed", provider.name()));
+            } else if !key.starts_with(provider.key_prefix()) {
+                self.say(format!("A {} key starts with {}", provider.name(), provider.key_prefix()));
+                return false;
+            } else if let Err(e) = keychain::set(account, key) {
+                self.say(format!("Could not save the key: {e}"));
+                return false;
+            } else {
+                self.say(format!("{} API key saved in the keychain; checking it…", provider.name()));
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (account, key);
+        self.shared.ai_models.lock().unwrap().set(provider, Status::Unknown);
+        self.refresh_ai_models();
+        true
     }
 
     /// Settings: what to do when there is no model to choose.
     pub(super) fn set_up_ai(&mut self) {
-        let models = self.shared.ai_models.lock().unwrap().clone();
-        match models {
-            Models::NotRunning => self.open_ollama(),
-            Models::Ready(_) => {
+        let ollama = self.shared.ai_models.lock().unwrap().ollama.clone();
+        match ollama {
+            Status::NotRunning => self.open_ollama(),
+            Status::Ready(_) => {
                 self.copy_text(SUGGESTED_PULL);
                 self.say(format!("Copied “{SUGGESTED_PULL}”: paste it in Terminal, then open Beamstream again"));
             }
-            Models::Unknown | Models::Failed(_) => {
+            Status::Unknown | Status::NoKey | Status::Failed(_) => {
                 self.refresh_ai_models();
                 self.say("Looking for Ollama…");
             }

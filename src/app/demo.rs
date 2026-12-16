@@ -1,7 +1,7 @@
 //! Sample content for screenshot runs, kept in memory only.
 
 use super::shared::Shared;
-use crate::features::ai::{ollama::Event, Models};
+use crate::features::ai::{Event, Model, Provider, Status};
 use crate::features::clipboard::History;
 use crate::features::files::{self, File};
 use crate::features::snippets::Snippets;
@@ -45,11 +45,17 @@ pub fn fill_snippets(snippets: &mut Snippets) {
     }
 }
 
-/// Two installed models and a finished conversation, for the AI view and the Ask rows.
+/// Models from Ollama and Claude, no OpenAI key, and a finished conversation, for the AI view and Settings.
 pub fn fill_ai(shared: &Shared) {
-    *shared.ai_models.lock().unwrap() = Models::Ready(vec!["gemma3:4b".into(), "llama3.2:3b".into()]);
+    {
+        let mut models = shared.ai_models.lock().unwrap();
+        models.ollama = Status::Ready(vec!["gemma3:4b".into(), "llama3.2:3b".into()]);
+        models.anthropic = Status::Ready(vec!["claude-opus-5-5".into(), "claude-sonnet-5-5".into()]);
+        models.openai = Status::NoKey;
+    }
     let mut c = shared.ai.lock().unwrap();
-    let generation = c.start("gemma3:4b", None, "How do I read a file line by line in Rust?");
+    let model = Model { provider: Provider::Ollama, name: "gemma3:4b".into() };
+    let generation = c.start(model, None, "How do I read a file line by line in Rust?");
     let answer = "Use a **BufReader** and its `lines()` method:\n\n```rust\nuse std::fs::File;\nuse std::io::{BufRead, BufReader};\n\nlet file = File::open(\"notes.txt\")?;\nfor line in BufReader::new(file).lines() {\n    println!(\"{}\", line?);\n}\n```\n\n- `lines()` yields each line without its newline.\n- Each line is a `Result`, since reading can fail.";
     c.receive(generation, Event::Text(answer.into()));
     c.receive(generation, Event::Done);

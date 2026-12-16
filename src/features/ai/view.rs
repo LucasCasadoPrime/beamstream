@@ -1,7 +1,7 @@
 //! The AI view (the conversation, or what to do before there can be one) and the AI rows of the
 //! root list. Answers get light formatting: headings, lists, bold and code.
 
-use super::{visible, Conversation, Models, Role, State, Task};
+use super::{visible, Conversation, Model, Models, Provider, Role, State, Status, Task};
 use crate::text::one_line;
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::{ACCENT, BUTTON, SUBTEXT, TEXT};
@@ -30,10 +30,10 @@ pub fn root_shortcuts(task: Option<Task>) -> Vec<Shortcut> {
     vec![(task.map_or("Ask AI", Task::title).to_string(), "↩")]
 }
 
-/// Draws the conversation, or the empty state for `models`.
-pub fn draw(ui: &mut egui::Ui, c: &Conversation, models: &Models) {
+/// Draws the conversation, or what to do before there can be one; `model` would answer.
+pub fn draw(ui: &mut egui::Ui, c: &Conversation, models: &Models, model: Option<&Model>) {
     if c.messages.is_empty() {
-        let (title, detail) = empty_state(models);
+        let (title, detail) = empty_state(models, model);
         let rect = ui.max_rect();
         let p = ui.painter();
         p.text(rect.center() - egui::vec2(0.0, 14.0), egui::Align2::CENTER_CENTER, title, FontId::proportional(16.0), TEXT);
@@ -63,18 +63,26 @@ pub fn draw(ui: &mut egui::Ui, c: &Conversation, models: &Models) {
     });
 }
 
-fn empty_state(models: &Models) -> (&'static str, String) {
-    match models {
-        Models::Unknown => ("Looking for Ollama…", String::new()),
-        Models::NotRunning => (
-            "Ollama isn't running",
-            "Beamstream runs AI models on your Mac with Ollama. ↩ opens it, or get it at ollama.com".into(),
+fn empty_state(models: &Models, model: Option<&Model>) -> (&'static str, String) {
+    if let Some(m) = model {
+        return match m.provider {
+            Provider::Ollama => ("Ask anything", format!("Answered by {} on this Mac: nothing you type leaves it", m.name)),
+            p => ("Ask anything", format!("Answered by {}: what you type is sent to {}", m.name, p.company())),
+        };
+    }
+    match &models.ollama {
+        Status::Unknown => ("Looking for models…", String::new()),
+        Status::NotRunning => (
+            "No AI model yet",
+            "↩ opens Ollama to run models on your Mac, or add a Claude or OpenAI key in Beamstream Settings".into(),
         ),
-        Models::Failed(e) => ("Ollama didn't answer", e.clone()),
-        Models::Ready(list) if list.is_empty() => {
-            ("No model installed", "In Terminal: ollama pull gemma3   (about 3 GB, once)".into())
+        Status::Ready(_) => (
+            "No AI model yet",
+            "In Terminal: ollama pull gemma3, or add a Claude or OpenAI key in Beamstream Settings".into(),
+        ),
+        Status::NoKey | Status::Failed(_) => {
+            ("No AI model yet", "Open Ollama, or add a Claude or OpenAI key in Beamstream Settings".into())
         }
-        Models::Ready(_) => ("Ask anything", "Answered on this Mac: nothing you type leaves it".into()),
     }
 }
 
@@ -176,7 +184,7 @@ pub fn shortcuts(c: &Conversation, models: &Models, typed: bool, target: &str) -
     if c.is_busy() {
         return vec![("Stop".into(), "esc")];
     }
-    if c.messages.is_empty() && *models == Models::NotRunning && !typed {
+    if c.messages.is_empty() && models.ollama == Status::NotRunning && models.all().is_empty() && !typed {
         return vec![("Open Ollama".into(), "↩")];
     }
     let mut keys = vec![(if c.messages.is_empty() { "Ask" } else { "Ask Follow-up" }.to_string(), "↩")];

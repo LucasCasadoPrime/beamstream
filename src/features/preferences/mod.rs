@@ -5,7 +5,7 @@ pub mod view;
 
 pub use hotkey::Hotkey;
 
-use super::ai::{self, Models};
+use super::ai::{self, Models, Provider, KEYED};
 use super::web::{self, Engine};
 use crate::storage;
 use std::path::PathBuf;
@@ -90,19 +90,22 @@ pub enum Choice {
     Engine(usize),
     /// Opens preferences.json to add or remove engines.
     EditEngines,
-    /// The installed model at this index: answers AI questions from now on.
+    /// The model at this index of `Models::all`: answers AI questions from now on.
     AiModel(usize),
     /// No model to choose yet: opens Ollama, or explains how to get a model.
     AiSetup,
+    /// The provider's API key, typed in the search field and kept in the keychain.
+    ApiKey(Provider),
 }
 
-/// The settings rows, in order; `models` gives one row per installed AI model.
+/// The settings rows, in order; `models` gives one row per AI model that can answer.
 pub fn choices(prefs: &Preferences, models: &Models) -> Vec<Choice> {
     let mut rows = vec![Choice::Hotkey, Choice::LaunchAtLogin, Choice::WindowShortcuts];
-    match models.list().len() {
+    match models.all().len() {
         0 => rows.push(Choice::AiSetup),
         n => rows.extend((0..n).map(Choice::AiModel)),
     }
+    rows.extend(KEYED.map(Choice::ApiKey));
     rows.extend((0..prefs.search_engines.len()).map(Choice::Engine));
     rows.push(Choice::EditEngines);
     rows
@@ -123,8 +126,9 @@ mod tests {
     #[test]
     fn one_row_per_model_or_a_setup_row() {
         let p = Preferences::default();
-        let models = Models::Ready(vec!["gemma3:4b".into(), "llama3.2".into()]);
-        assert_eq!(choices(&p, &models)[3..5], [Choice::AiModel(0), Choice::AiModel(1)]);
-        assert_eq!(choices(&p, &Models::NotRunning)[3], Choice::AiSetup);
+        let models = Models { ollama: ai::Status::Ready(vec!["gemma3:4b".into(), "llama3.2".into()]), ..Models::default() };
+        let rows = choices(&p, &models);
+        assert_eq!(rows[3..7], [Choice::AiModel(0), Choice::AiModel(1), Choice::ApiKey(Provider::Anthropic), Choice::ApiKey(Provider::OpenAi)]);
+        assert_eq!(choices(&p, &Models::default())[3], Choice::AiSetup);
     }
 }

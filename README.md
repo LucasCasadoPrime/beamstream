@@ -75,13 +75,14 @@ in the search shows it again. It opens with ⌘Space, or
   CPU and memory refreshed every 2 seconds. ↩ asks the app to quit, ⌘↩ force quits.
 - **System commands**: Lock Screen, Sleep, Empty Trash (asks first), Toggle Dark Mode, Toggle Mute,
   Eject All Disks. Also found in French (`verrouiller`, `veille`, `corbeille`…).
-- **AI**, with any model from [Ollama](https://ollama.com), on your Mac: nothing you type leaves it.
+- **AI**, with any model from [Ollama](https://ollama.com) on your Mac (nothing you type leaves it), or
+  Claude and OpenAI models with your own API key.
   Type a question and press **Tab** (or `ai …`, or ↩ on **Ask**): the answer is written as it comes,
   and ↩ asks a follow-up in the same conversation. ⌘↩ pastes the answer into the app in front, ⌘C
   copies it. With text selected in any app, **Fix Spelling and Grammar**, **Translate**,
   **Summarize**, **Rewrite** and **Explain** work on it (`corriger`, `traduire`, `résumer` also find
   them), and ⌘↩ puts the result in place of the selection. **AI Chat** reopens the conversation.
-  Needs Ollama running and one chat model (`ollama pull gemma3`); without them, the AI rows stay away.
+  Needs Ollama with one chat model (`ollama pull gemma3`), or an API key; without them, the AI rows stay away.
 
 ## Extensions
 
@@ -145,8 +146,11 @@ Open **Beamstream Settings** from the launcher:
   ⌘Space, ⌥Space also works, as a backup while Spotlight still holds ⌘Space.
 - **Launch at Login**: registers Beamstream.app as a login item. Only available from the bundle.
 - **Window Shortcuts**: turns the ⌃⌥ window shortcuts on or off.
-- **AI**: the models installed in Ollama; ↩ picks the one that answers. Without Ollama, the row opens it
-  (or its download page). `ai.ollama_url` in preferences.json points to another address.
+- **AI**: every model that can answer (Ollama's, then Claude's and OpenAI's); ↩ picks the one that
+  answers. Without Ollama, the row opens it (or its download page). **Claude API Key** and **OpenAI API
+  Key** take a key from console.anthropic.com or platform.openai.com, kept in the macOS keychain
+  (empty removes it). Claude Pro and ChatGPT Plus subscriptions don't include API access: an API key
+  is billed by use. `ai.ollama_url` in preferences.json points to another Ollama.
 - **Web Search**: ↩ on an engine, type its new keyword, ↩ again. To add or remove engines, choose
   **Add or Remove Search Engines** and edit `search_engines` in preferences.json; each has a
   `keyword`, a `name` and a `url` where `{query}` stands for the search terms (without `{query}`,
@@ -170,14 +174,14 @@ src/
 │   ├── emoji/         emoji and symbol search
 │   ├── processes/     running apps and processes
 │   ├── extensions/    extension.json, the result protocol and the command runner
-│   ├── ai/            conversations, actions on the selection, the Ollama client and its runner
+│   ├── ai/            conversations, actions on the selection, providers (Ollama, Claude, OpenAI)
 │   ├── welcome/       the first-launch tour
 │   ├── clipboard/     history, settings, JSON store, pasteboard watcher
 │   ├── change_case/
 │   ├── calculator/
 │   └── preferences/   launcher hotkey and launch at login
 ├── ui/            shared display pieces: theme, list widgets, header and footer
-├── platform/      macOS glue: pasteboard, Accessibility, hotkeys, menu bar icon, login item, system actions, windows
+├── platform/      macOS glue: pasteboard, Accessibility, hotkeys, menu bar icon, login item, keychain, system actions, windows
 extensions/        community extensions, one folder each
 docs/              the extension format
 ├── storage.rs     JSON files in Application Support
@@ -204,8 +208,9 @@ touching the saved history.
 ## Data
 
 The clipboard history, settings, preferences, snippets, app launch counts and exchange rates are stored as JSON in
-`~/Library/Application Support/Beamstream/`. AI conversations are kept in memory only, and go to
-Ollama on this Mac (`localhost:11434`), nowhere else.
+`~/Library/Application Support/Beamstream/`. AI conversations are kept in memory only. With Ollama they
+stay on this Mac (`localhost:11434`); with a Claude or OpenAI model they are sent to Anthropic or OpenAI.
+API keys are kept in the keychain, never in a file.
 
 ## Contributing
 

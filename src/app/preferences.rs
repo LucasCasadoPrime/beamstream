@@ -53,6 +53,7 @@ impl App {
             Some(Choice::EditEngines) => self.edit_preferences_file(),
             Some(&Choice::AiModel(n)) => self.choose_ai_model(n),
             Some(Choice::AiSetup) => self.set_up_ai(),
+            Some(&Choice::ApiKey(provider)) => self.start_prompt(Prompt::ApiKey(provider)),
             None => {}
         }
     }

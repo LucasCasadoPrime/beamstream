@@ -1,10 +1,16 @@
 //! Asking a language model: a conversation with follow-up questions, and actions on the text selected
-//! in the app in front (fix, translate, summarize, rewrite, explain). Models run in Ollama, on this
-//! Mac; the provider is kept apart (`ollama`) so hosted ones can be added beside it.
+//! in the app in front (fix, translate, summarize, rewrite, explain). Models run in Ollama on this
+//! Mac, or at Anthropic and OpenAI with the user's API key (`provider`).
 
+pub mod anthropic;
+pub mod http;
 pub mod ollama;
+pub mod openai;
+pub mod provider;
 pub mod runner;
 pub mod view;
+
+pub use provider::{Model, Provider, KEYED, PROVIDERS};
 
 use crate::text::matches;
 use serde::{Deserialize, Serialize};
@@ -110,6 +116,15 @@ pub fn system_prompt(task: Option<Task>) -> String {
     }
 }
 
+/// One piece of a streamed answer, whichever the provider.
+#[derive(Debug, PartialEq)]
+pub enum Event {
+    /// More of the answer.
+    Text(String),
+    Done,
+    Failed(String),
+}
+
 /// Where a conversation is.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub enum State {
@@ -128,7 +143,8 @@ pub struct Conversation {
     pub messages: Vec<Message>,
     /// The action that started it, if any.
     pub task: Option<Task>,
-    pub model: String,
+    /// The model answering; None before the first question.
+    pub model: Option<Model>,
     pub state: State,
     /// Changes with each request, so a stopped or replaced answer's late words are dropped.
     pub generation: u64,
@@ -136,10 +152,10 @@ pub struct Conversation {
 
 impl Conversation {
     /// Starts over with a first message. Returns the request's generation.
-    pub fn start(&mut self, model: &str, task: Option<Task>, first: &str) -> u64 {
+    pub fn start(&mut self, model: Model, task: Option<Task>, first: &str) -> u64 {
         self.messages = vec![Message::user(first)];
         self.task = task;
-        self.model = model.to_string();
+        self.model = Some(model);
         self.send()
     }
 
@@ -160,12 +176,12 @@ impl Conversation {
 
     /// Takes part of the answer to request `generation`. Returns false when that request is no
     /// longer the current one, so the caller stops reading it.
-    pub fn receive(&mut self, generation: u64, event: ollama::Event) -> bool {
+    pub fn receive(&mut self, generation: u64, event: Event) -> bool {
         if generation != self.generation {
             return false;
         }
         match event {
-            ollama::Event::Text(text) => {
+            Event::Text(text) => {
                 if self.messages.last().map(|m| m.role) != Some(Role::Assistant) {
                     self.messages.push(Message::assistant(""));
                 }
@@ -174,8 +190,8 @@ impl Conversation {
                 }
                 self.state = State::Writing;
             }
-            ollama::Event::Done => self.state = State::Idle,
-            ollama::Event::Failed(e) => self.state = State::Failed(e),
+            Event::Done => self.state = State::Idle,
+            Event::Failed(e) => self.state = State::Failed(e),
         }
         true
     }
@@ -228,30 +244,69 @@ pub fn visible(text: &str) -> (String, bool) {
     }
 }
 
-/// The installed models, as last checked.
+/// A provider's models, as last checked.
 #[derive(Clone, PartialEq, Debug, Default)]
-pub enum Models {
+pub enum Status {
     #[default]
     Unknown,
     /// Nothing answers at the Ollama address.
     NotRunning,
+    /// No API key saved for this provider.
+    NoKey,
     Failed(String),
     Ready(Vec<String>),
 }
 
-impl Models {
+impl Status {
     pub fn list(&self) -> &[String] {
         match self {
-            Models::Ready(list) => list,
+            Status::Ready(list) => list,
             _ => &[],
         }
     }
 }
 
-/// The model to use: the saved one when it is installed, else the first installed.
-pub fn choose_model(saved: &str, installed: &[String]) -> Option<String> {
-    let same = |name: &String| name == saved || name.strip_suffix(":latest") == Some(saved);
-    installed.iter().find(|n| !saved.is_empty() && same(n)).or_else(|| installed.first()).cloned()
+/// Every provider's models.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Models {
+    pub ollama: Status,
+    pub anthropic: Status,
+    pub openai: Status,
+}
+
+impl Models {
+    pub fn status(&self, provider: Provider) -> &Status {
+        match provider {
+            Provider::Ollama => &self.ollama,
+            Provider::Anthropic => &self.anthropic,
+            Provider::OpenAi => &self.openai,
+        }
+    }
+
+    pub fn set(&mut self, provider: Provider, status: Status) {
+        match provider {
+            Provider::Ollama => self.ollama = status,
+            Provider::Anthropic => self.anthropic = status,
+            Provider::OpenAi => self.openai = status,
+        }
+    }
+
+    /// All the models that can answer: Ollama's first, then Claude's, then OpenAI's.
+    pub fn all(&self) -> Vec<Model> {
+        PROVIDERS
+            .into_iter()
+            .flat_map(|p| self.status(p).list().iter().map(move |name| Model { provider: p, name: name.clone() }))
+            .collect()
+    }
+}
+
+/// The model to use: the saved one when it can answer, else the first that can.
+pub fn choose_model(saved: &Settings, models: &Models) -> Option<Model> {
+    let all = models.all();
+    let same = |m: &&Model| {
+        m.provider == saved.provider && (m.name == saved.model || m.name.strip_suffix(":latest") == Some(&saved.model))
+    };
+    all.iter().find(|m| !saved.model.is_empty() && same(m)).or_else(|| all.first()).cloned()
 }
 
 /// The AI part of the preferences.
@@ -260,25 +315,30 @@ pub fn choose_model(saved: &str, installed: &[String]) -> Option<String> {
 pub struct Settings {
     /// Where Ollama listens.
     pub ollama_url: String,
-    /// The chosen model; empty for the first installed.
+    /// Who runs the chosen model.
+    pub provider: Provider,
+    /// The chosen model; empty for the first that can answer.
     pub model: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { ollama_url: ollama::DEFAULT_URL.to_string(), model: String::new() }
+        Settings { ollama_url: ollama::DEFAULT_URL.to_string(), provider: Provider::Ollama, model: String::new() }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ollama::Event;
+
+    fn gemma() -> Model {
+        Model { provider: Provider::Ollama, name: "gemma3:4b".into() }
+    }
 
     #[test]
     fn a_conversation_takes_its_answer_and_follow_ups() {
         let mut c = Conversation::default();
-        let first = c.start("gemma3:4b", None, "What is Rust?");
+        let first = c.start(gemma(), None, "What is Rust?");
         assert_eq!(c.state, State::Waiting);
         assert!(c.follow_up("more").is_none(), "no follow-up while answering");
         assert!(c.receive(first, Event::Text("A ".into())));
@@ -298,8 +358,8 @@ mod tests {
     #[test]
     fn failures_belong_to_their_request() {
         let mut c = Conversation::default();
-        let old = c.start("m", None, "a");
-        let new = c.start("m", None, "b");
+        let old = c.start(gemma(), None, "a");
+        let new = c.start(gemma(), None, "b");
         c.fail(old, "gone".into());
         assert_eq!(c.state, State::Waiting);
         c.fail(new, "Ollama isn't running".into());
@@ -326,11 +386,19 @@ mod tests {
     }
 
     #[test]
-    fn chooses_the_saved_model_when_installed() {
-        let installed = vec!["gemma3:4b".to_string(), "llama3.2:latest".to_string()];
-        assert_eq!(choose_model("llama3.2", &installed).as_deref(), Some("llama3.2:latest"));
-        assert_eq!(choose_model("gone", &installed).as_deref(), Some("gemma3:4b"));
-        assert_eq!(choose_model("", &installed).as_deref(), Some("gemma3:4b"));
-        assert_eq!(choose_model("x", &[]), None);
+    fn chooses_the_saved_model_when_it_can_answer() {
+        let models = Models {
+            ollama: Status::Ready(vec!["gemma3:4b".into(), "llama3.2:latest".into()]),
+            anthropic: Status::Ready(vec!["claude-sonnet-5-5".into()]),
+            openai: Status::NoKey,
+        };
+        let saved = |provider, model: &str| Settings { provider, model: model.into(), ..Settings::default() };
+        let chosen = |s: Settings| choose_model(&s, &models).map(|m| (m.provider, m.name));
+        assert_eq!(chosen(saved(Provider::Ollama, "llama3.2")), Some((Provider::Ollama, "llama3.2:latest".into())));
+        assert_eq!(chosen(saved(Provider::Anthropic, "claude-sonnet-5-5")), Some((Provider::Anthropic, "claude-sonnet-5-5".into())));
+        assert_eq!(chosen(saved(Provider::Ollama, "gone")), Some((Provider::Ollama, "gemma3:4b".into())));
+        assert_eq!(chosen(saved(Provider::OpenAi, "gpt-5")), Some((Provider::Ollama, "gemma3:4b".into())));
+        assert_eq!(choose_model(&Settings::default(), &Models::default()), None);
+        assert_eq!(models.all().len(), 3);
     }
 }

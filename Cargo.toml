@@ -1,6 +1,6 @@
 [package]
 name = "beamstream"
-version = "0.1.2"
+version = "0.1.0"
 license = "MIT"
 description = "A keyboard launcher for macOS: clipboard history and case conversion, summoned with a hotkey."
 edition = "2021"
@@ -31,3 +31,4 @@ dispatch = "0.2"
 winit = { version = "0.30", default-features = false }
 tray-icon = "0.21"
 objc2-service-management = { version = "0.3", features = ["SMAppService"] }
+security-framework = "3"

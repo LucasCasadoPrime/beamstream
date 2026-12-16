@@ -1,6 +1,7 @@
 //! Text typed in the search field for something other than searching: a search keyword, a snippet's name.
 
 use super::App;
+use crate::features::ai::Provider;
 use crate::features::preferences as prefs;
 
 /// What the search field is asking for.
@@ -10,6 +11,8 @@ pub enum Prompt {
     Keyword(usize),
     /// A name for a new snippet with this text.
     SnippetName(String),
+    /// An API key for this provider; the search field hides what is typed.
+    ApiKey(Provider),
 }
 
 impl App {
@@ -33,6 +36,7 @@ impl App {
         let done = match self.prompt.clone() {
             Some(Prompt::Keyword(n)) => self.save_keyword(n, &answer),
             Some(Prompt::SnippetName(text)) => self.save_snippet(&answer, &text),
+            Some(Prompt::ApiKey(provider)) => self.save_api_key(provider, &answer),
             None => false,
         };
         if done {
@@ -45,6 +49,7 @@ impl App {
         Some(match self.prompt.as_ref()? {
             Prompt::Keyword(n) => prefs::view::keyword_hint(&self.prefs, *n),
             Prompt::SnippetName(_) => "Name of the new snippet".to_string(),
+            Prompt::ApiKey(p) => format!("Paste your {} API key (from {})", p.name(), p.key_page()),
         })
     }
 
@@ -53,6 +58,7 @@ impl App {
         Some(match self.prompt.as_ref()? {
             Prompt::Keyword(_) => "Type the new keyword, ↩ to save, esc to cancel",
             Prompt::SnippetName(_) => "Type a name for the snippet, ↩ to save, esc to cancel",
+            Prompt::ApiKey(_) => "Paste the key, ↩ to save (empty removes it), esc to cancel",
         })
     }
 

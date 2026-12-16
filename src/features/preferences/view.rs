@@ -1,7 +1,7 @@
 //! The Beamstream Settings list.
 
 use super::{choices, Choice, LaunchAtLogin, Preferences};
-use crate::features::ai::{self, Models};
+use crate::features::ai::{self, Models, Status};
 use crate::features::web;
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::GRAY_ICON;
@@ -13,6 +13,7 @@ pub const ICON: Icon = Icon::Glyph(GRAY_ICON, "⚙");
 const HOTKEY_ICON: Icon = Icon::Glyph(Color32::from_rgb(170, 110, 255), "K");
 const LOGIN_ICON: Icon = Icon::Glyph(Color32::from_rgb(80, 190, 120), "↑");
 const WINDOWS_ICON: Icon = Icon::Glyph(Color32::from_rgb(90, 120, 200), "▣");
+const KEY_ICON: Icon = Icon::Glyph(Color32::from_rgb(200, 150, 60), "✱");
 
 /// What the rows show besides the saved preferences.
 pub struct State<'a> {
@@ -21,8 +22,10 @@ pub struct State<'a> {
     pub recording: bool,
     /// The engine whose new keyword is being typed in the search field, and what was typed so far.
     pub editing_keyword: Option<(usize, &'a str)>,
-    /// The models Ollama has installed, as last checked.
+    /// Every provider's AI models, as last checked.
     pub ai_models: &'a Models,
+    /// The provider whose API key is being typed in the search field, and what was typed so far.
+    pub editing_key: Option<(ai::Provider, &'a str)>,
 }
 
 /// The search field's hint while a keyword is being typed.
@@ -74,23 +77,38 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, prefs: &Preferences, state:
                     widgets::row(ui, list, i, ICON, "Add or Remove Search Engines", "Edit preferences.json", "")
                 }
                 Choice::AiModel(n) => {
-                    let installed = state.ai_models.list();
+                    let all = state.ai_models.all();
                     if n == 0 {
-                        widgets::section(ui, "AI  ·  models installed in Ollama, run on this Mac");
+                        widgets::section(ui, "AI  ·  Ollama runs on this Mac; Claude and OpenAI need an API key");
                     }
-                    let name = &installed[n];
-                    let chosen = ai::choose_model(&prefs.ai.model, installed).as_ref() == Some(name);
-                    widgets::row(ui, list, i, ai::view::ICON, name, "Ollama", if chosen { "In Use" } else { "" })
+                    let model = &all[n];
+                    let chosen = ai::choose_model(&prefs.ai, state.ai_models).as_ref() == Some(model);
+                    let where_ = model.provider.name();
+                    widgets::row(ui, list, i, ai::view::ICON, &model.name, where_, if chosen { "In Use" } else { "" })
                 }
                 Choice::AiSetup => {
-                    widgets::section(ui, "AI");
-                    let (title, subtitle) = match state.ai_models {
-                        Models::NotRunning => ("Open Ollama", "It runs AI models on your Mac; get it at ollama.com"),
-                        Models::Ready(_) => ("Get a Model", "Copies “ollama pull gemma3” to paste in Terminal"),
-                        Models::Unknown => ("Looking for Ollama…", ""),
-                        Models::Failed(_) => ("Ollama Didn't Answer", "Check that it runs, then open Beamstream again"),
+                    widgets::section(ui, "AI  ·  Ollama runs on this Mac; Claude and OpenAI need an API key");
+                    let (title, subtitle) = match &state.ai_models.ollama {
+                        Status::NotRunning => ("Open Ollama", "It runs AI models on your Mac; get it at ollama.com"),
+                        Status::Ready(_) => ("Get an Ollama Model", "Copies “ollama pull gemma3” to paste in Terminal"),
+                        Status::Unknown => ("Looking for Ollama…", ""),
+                        Status::NoKey | Status::Failed(_) => ("Ollama Didn't Answer", "Check that it runs, then open Beamstream again"),
                     };
                     widgets::row(ui, list, i, ai::view::ICON, title, subtitle, "")
+                }
+                Choice::ApiKey(provider) => {
+                    let title = format!("{} API Key", provider.name());
+                    let (subtitle, saved) = match state.ai_models.status(provider) {
+                        Status::NoKey => (format!("Create one at {}", provider.key_page()), "Not Set".to_string()),
+                        Status::Ready(list) => (format!("{} models", list.len()), "Saved".to_string()),
+                        Status::Failed(e) => (e.clone(), "Saved".to_string()),
+                        Status::Unknown | Status::NotRunning => ("Checking…".to_string(), String::new()),
+                    };
+                    let accessory = match state.editing_key {
+                        Some((editing, typed)) if editing == provider => format!("{} characters", typed.chars().count()),
+                        _ => saved,
+                    };
+                    widgets::row(ui, list, i, KEY_ICON, &title, &subtitle, &accessory)
                 }
             };
             if resp.clicked() {
@@ -101,16 +119,18 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, prefs: &Preferences, state:
     clicked
 }
 
-pub fn shortcuts(choice: Option<Choice>, recording: bool, editing_keyword: bool) -> Vec<Shortcut> {
+pub fn shortcuts(choice: Option<Choice>, recording: bool, editing_keyword: bool, editing_key: bool) -> Vec<Shortcut> {
     match choice {
         _ if recording => vec![("Cancel".into(), "esc")],
         _ if editing_keyword => vec![("Save Keyword".into(), "↩"), ("Cancel".into(), "esc")],
+        _ if editing_key => vec![("Save Key".into(), "↩"), ("Cancel".into(), "esc")],
         Some(Choice::Hotkey) => vec![("Change Hotkey".into(), "↩")],
         Some(Choice::LaunchAtLogin | Choice::WindowShortcuts) => vec![("Turn On or Off".into(), "↩")],
         Some(Choice::Engine(_)) => vec![("Change Keyword".into(), "↩")],
         Some(Choice::EditEngines) => vec![("Open in Text Editor".into(), "↩")],
         Some(Choice::AiModel(_)) => vec![("Use This Model".into(), "↩")],
         Some(Choice::AiSetup) => vec![("Set Up".into(), "↩")],
+        Some(Choice::ApiKey(_)) => vec![("Enter Key".into(), "↩")],
         None => vec![],
     }
 }
