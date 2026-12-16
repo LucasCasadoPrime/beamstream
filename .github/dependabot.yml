@@ -6,6 +6,15 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # These change behavior the tests can't see (the window, global shortcuts): they are moved to
+    # deliberately, by hand, with the app tested live. See docs/ROADMAP.md.
+    ignore:
+      - dependency-name: eframe
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: egui
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: global-hotkey
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

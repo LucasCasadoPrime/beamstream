@@ -29,18 +29,17 @@ pub fn make(hotkey: &str, on_open: impl Fn() + Send + Sync + 'static) -> Option<
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&quit);
     let (open_id, quit_id) = (open.id().clone(), quit.id().clone());
-    MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
         if e.id == quit_id {
             std::process::exit(0);
         }
         if e.id == open_id {
             on_open();
         }
-    }));
+    })));
     let icon = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
-        .with_icon(icon()?)
-        .with_icon_as_template(true)
+        .with_icon_templated(icon()?)
         .with_tooltip("Beamstream")
         .build()
         .ok()?;

@@ -34,6 +34,13 @@ before starting.
 - **Tests for the app itself**: a headless egui context (or egui_kittest) driving keys through a
   few flows (search, activate, prompts), and clippy in CI.
 
+- **egui 0.38 and global-hotkey 0.11.** Both were tried at 0.1.1 and set aside. egui 0.38 compiles
+  with a small port (eframe's `update` becomes `logic`, which also runs while the window is hidden,
+  plus `ui`; `ctx.request_screenshot` replaces the screenshot event; `TextEdit::frame` takes a
+  `Frame`; `Ui::id` is `scope_id`), but it needs a live test of showing, hiding and focus first.
+  global-hotkey 0.11 refuses ⌘Space while Spotlight holds it, which shows "Could not register ⌘ Space"
+  to everyone: register ⌥Space alone in that case, or explain it better, before moving to it.
+
 ## Open source and trust
 
 - **Signing in CI with provenance.** Build, sign and notarize in GitHub Actions from a protected

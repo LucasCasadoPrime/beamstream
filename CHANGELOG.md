@@ -3,6 +3,14 @@
 Versions follow [semantic versioning](https://semver.org); while below 1.0, a minor version may change
 behavior. Releases: https://github.com/getbeamstream/beamstream/releases
 
+## Unreleased
+
+### Security
+- tray-icon 0.28, which drops a vulnerable glib (only ever built on Linux, never in the macOS app).
+
+### Changed
+- Updated serde, ignore, dirs 7 and actions/checkout 7.
+
 ## 0.1.1 — 2026-12-16
 
 ### Fixed
