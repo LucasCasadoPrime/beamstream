@@ -5,7 +5,7 @@ with [egui](https://github.com/emilk/egui). It runs in the background, with no D
 with a global hotkey: apps, files, clipboard history, snippets, window layouts, a calculator,
 conversions, emoji and more, all from one search field.
 
-**[Download the latest release](https://github.com/getbeamstream/beamstream/releases/latest)**
+**[Website](https://getbeamstream.github.io)** · **[Download the latest release](https://github.com/getbeamstream/beamstream/releases/latest)**
 (signed and notarized, Apple Silicon and Intel, macOS 13 or later).
 
 ![The Beamstream search window listing its commands](docs/images/commands.png)
