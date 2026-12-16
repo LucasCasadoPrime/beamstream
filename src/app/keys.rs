@@ -20,6 +20,8 @@ pub struct Keys {
     pub save_snippet: bool,
     /// ⌘E: the snippets file in a text editor.
     pub edit_file: bool,
+    /// Tab: ask the AI what was typed.
+    pub tab: bool,
 }
 
 /// A key pressed while a new hotkey is being typed, with its modifiers.
@@ -62,6 +64,17 @@ pub fn read_hotkey_press(ctx: &egui::Context) -> Option<HotkeyPress> {
     })
 }
 
+/// Takes a ⌘C that has nothing to copy in the search field, so it can copy something else.
+/// egui turns ⌘C into a copy event rather than a key press.
+pub fn take_copy(ctx: &egui::Context, field_empty: bool) -> bool {
+    field_empty
+        && ctx.input_mut(|i| {
+            let before = i.events.len();
+            i.events.retain(|e| !matches!(e, egui::Event::Copy));
+            i.events.len() != before
+        })
+}
+
 impl Keys {
     /// Consumes the shortcuts so the search field does not also see them.
     pub fn read(ctx: &egui::Context, query_empty: bool) -> Keys {
@@ -79,6 +92,7 @@ impl Keys {
             new_snippet: i.consume_key(Modifiers::COMMAND, Key::N),
             save_snippet: i.consume_key(Modifiers::COMMAND, Key::S),
             edit_file: i.consume_key(Modifiers::COMMAND, Key::E),
+            tab: i.consume_key(Modifiers::NONE, Key::Tab),
         })
     }
 }

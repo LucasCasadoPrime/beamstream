@@ -1,6 +1,7 @@
 //! The Beamstream Settings list.
 
 use super::{choices, Choice, LaunchAtLogin, Preferences};
+use crate::features::ai::{self, Models};
 use crate::features::web;
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::GRAY_ICON;
@@ -20,6 +21,8 @@ pub struct State<'a> {
     pub recording: bool,
     /// The engine whose new keyword is being typed in the search field, and what was typed so far.
     pub editing_keyword: Option<(usize, &'a str)>,
+    /// The models Ollama has installed, as last checked.
+    pub ai_models: &'a Models,
 }
 
 /// The search field's hint while a keyword is being typed.
@@ -33,7 +36,7 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, prefs: &Preferences, state:
     let mut clicked = None;
     egui::ScrollArea::vertical().id_salt("preferences").auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        for (i, choice) in choices(prefs).into_iter().enumerate() {
+        for (i, choice) in choices(prefs, state.ai_models).into_iter().enumerate() {
             let resp = match choice {
                 Choice::Hotkey => {
                     widgets::section(ui, "Hotkey");
@@ -70,6 +73,25 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, prefs: &Preferences, state:
                 Choice::EditEngines => {
                     widgets::row(ui, list, i, ICON, "Add or Remove Search Engines", "Edit preferences.json", "")
                 }
+                Choice::AiModel(n) => {
+                    let installed = state.ai_models.list();
+                    if n == 0 {
+                        widgets::section(ui, "AI  ·  models installed in Ollama, run on this Mac");
+                    }
+                    let name = &installed[n];
+                    let chosen = ai::choose_model(&prefs.ai.model, installed).as_ref() == Some(name);
+                    widgets::row(ui, list, i, ai::view::ICON, name, "Ollama", if chosen { "In Use" } else { "" })
+                }
+                Choice::AiSetup => {
+                    widgets::section(ui, "AI");
+                    let (title, subtitle) = match state.ai_models {
+                        Models::NotRunning => ("Open Ollama", "It runs AI models on your Mac; get it at ollama.com"),
+                        Models::Ready(_) => ("Get a Model", "Copies “ollama pull gemma3” to paste in Terminal"),
+                        Models::Unknown => ("Looking for Ollama…", ""),
+                        Models::Failed(_) => ("Ollama Didn't Answer", "Check that it runs, then open Beamstream again"),
+                    };
+                    widgets::row(ui, list, i, ai::view::ICON, title, subtitle, "")
+                }
             };
             if resp.clicked() {
                 clicked = Some(i);
@@ -87,6 +109,8 @@ pub fn shortcuts(choice: Option<Choice>, recording: bool, editing_keyword: bool)
         Some(Choice::LaunchAtLogin | Choice::WindowShortcuts) => vec![("Turn On or Off".into(), "↩")],
         Some(Choice::Engine(_)) => vec![("Change Keyword".into(), "↩")],
         Some(Choice::EditEngines) => vec![("Open in Text Editor".into(), "↩")],
+        Some(Choice::AiModel(_)) => vec![("Use This Model".into(), "↩")],
+        Some(Choice::AiSetup) => vec![("Set Up".into(), "↩")],
         None => vec![],
     }
 }

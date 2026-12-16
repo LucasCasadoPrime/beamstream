@@ -1,9 +1,10 @@
 //! The root search: the commands, plus everything else that matches the query: processes to
 //! quit, a keyword web search, emoji, the calculator, conversions, applications, system commands,
-//! window layouts, snippets, files and case styles.
+//! window layouts, snippets, files, case styles and the AI (a question, or an action on the selection).
 
 pub mod view;
 
+use super::ai::{self, Task};
 use super::apps::{App, Catalog};
 use super::convert::{self, Conversion, Rates};
 use super::emoji::{self, Glyph};
@@ -23,6 +24,7 @@ const MAX_APPS: usize = 8;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     ClipboardHistory,
+    AiChat,
     ChangeCase,
     SearchFiles,
     Snippets,
@@ -41,6 +43,7 @@ impl Command {
     pub fn title(self) -> &'static str {
         match self {
             Command::ClipboardHistory => "Clipboard History",
+            Command::AiChat => "AI Chat",
             Command::ChangeCase => "Change Case",
             Command::SearchFiles => "Search Files",
             Command::Snippets => "Snippets",
@@ -59,6 +62,7 @@ impl Command {
     pub fn subtitle(self) -> &'static str {
         match self {
             Command::ClipboardHistory => "Search what you copied",
+            Command::AiChat => "Ask a model that runs on your Mac",
             Command::ChangeCase => "Convert the selected text",
             Command::SearchFiles => "Find files and folders in your home",
             Command::Snippets => "Paste saved texts",
@@ -78,6 +82,7 @@ impl Command {
     fn keywords(self) -> &'static str {
         match self {
             Command::ClipboardHistory => "clipboard history paste copy presse-papiers historique",
+            Command::AiChat => "ai ia chat ask question ollama llm gpt assistant demander",
             Command::ChangeCase => "change case text casse majuscule minuscule",
             Command::SearchFiles => "files folders documents find fichiers dossiers chercher",
             Command::Snippets => "snippets text templates signature address textes modeles",
@@ -106,6 +111,10 @@ pub enum RootItem {
     Emoji(Glyph),
     /// The search field holds arithmetic; its answer is computed from the query.
     Calc,
+    /// Asks the AI this question: last in the list, or first after the "ai" keyword.
+    Ask(String),
+    /// An AI action on the selected text.
+    AiTask(Task),
     Convert(Conversion),
     App(App),
     Command(Command),
@@ -128,15 +137,21 @@ pub struct Sources<'a> {
     pub processes: &'a Processes,
     pub extensions: &'a [Extension],
     pub extension_results: &'a runner::Results,
+    /// The AI model that would answer, when one is installed.
+    pub ai_model: Option<&'a str>,
+    /// Text is selected in the app in front, so AI actions can use it.
+    pub has_selection: bool,
 }
 
 /// What the root list shows for `query`, in order: processes for "quit …", a keyword web search,
 /// emoji for ":…", the calculator, a conversion, applications, commands, system commands, window
-/// layouts, snippets, files, case styles, then the engine of a lone keyword or a web search of
-/// the whole query. `ask_accessibility` adds the permission command.
+/// layouts, snippets, files, case styles, AI actions on the selection, asking the AI, then the
+/// engine of a lone keyword or a web search of the whole query. `ask_accessibility` adds the
+/// permission command.
 pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<RootItem> {
     let mut commands = vec![
         Command::ClipboardHistory,
+        Command::AiChat,
         Command::ChangeCase,
         Command::SearchFiles,
         Command::Snippets,
@@ -147,12 +162,15 @@ pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<Root
         Command::HotkeySetup,
     ];
     if ask_accessibility {
-        commands.insert(7, Command::Accessibility);
+        commands.insert(8, Command::Accessibility);
     }
     commands.extend([Command::Settings, Command::Welcome, Command::Quit]);
 
     let q = query.trim();
     let mut items = Vec::new();
+    // "ai what is …" asks straight away.
+    let keyword_question = ai::keyword_question(q).filter(|_| sources.ai_model.is_some());
+    items.extend(keyword_question.map(|question| RootItem::Ask(question.to_string())));
     if let Some(name) = processes::root_query(q) {
         let found = sources.processes.search(name).into_iter().take(processes::ROOT_LIMIT);
         items.extend(found.map(RootItem::Process));
@@ -195,6 +213,13 @@ pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<Root
     if !q.is_empty() {
         items.extend(change_case::root_items(q).into_iter().map(RootItem::Case));
     }
+    if sources.has_selection && sources.ai_model.is_some() && !q.is_empty() {
+        items.extend(ai::root_tasks(q).into_iter().map(RootItem::AiTask));
+    }
+    let lone_keyword = matches!(q.to_lowercase().as_str(), "ai" | "ia");
+    if sources.ai_model.is_some() && !q.is_empty() && keyword_question.is_none() && !lone_keyword {
+        items.push(RootItem::Ask(q.to_string()));
+    }
     if keyword_search.is_none() {
         items.extend(keyword_alone.or_else(|| web::fallback(q, sources.engines)).map(RootItem::Web));
     }
@@ -217,6 +242,8 @@ mod tests {
             processes: &Processes::default(),
             extensions: &[],
             extension_results: &runner::Results::default(),
+            ai_model: None,
+            has_selection: false,
         };
         items(query, ask_accessibility, sources)
     }
@@ -231,8 +258,8 @@ mod tests {
     #[test]
     fn root_items_for_query() {
         let none = Catalog::with_apps(Vec::new());
-        assert_eq!(search("", false, &none).len(), 12);
-        assert_eq!(search("", true, &none)[7], RootItem::Command(Command::Accessibility));
+        assert_eq!(search("", false, &none).len(), 13);
+        assert_eq!(search("", true, &none)[8], RootItem::Command(Command::Accessibility));
         assert_eq!(results("2+2", &none), [RootItem::Calc]);
         assert_eq!(results("snake", &none), [RootItem::Case(Case::Snake)]);
         assert_eq!(results("quitter", &none), [RootItem::Command(Command::Quit)]);
@@ -254,10 +281,38 @@ mod tests {
     }
 
     #[test]
+    fn asks_the_ai_when_a_model_is_installed() {
+        let none = Catalog::with_apps(Vec::new());
+        let engines = web::default_engines();
+        let snippets = Snippets::with(Vec::new());
+        let ai_search = |query: &str, has_selection: bool| {
+            let sources = Sources {
+                apps: &none,
+                files: &mut files::Index::default(),
+                engines: &engines,
+                rates: &Rates::default(),
+                snippets: &snippets,
+                processes: &Processes::default(),
+                extensions: &[],
+                extension_results: &runner::Results::default(),
+                ai_model: Some("gemma3:4b"),
+                has_selection,
+            };
+            items(query, false, sources)
+        };
+        let found = ai_search("why is the sky blue", false);
+        assert_eq!(found[found.len() - 2], RootItem::Ask("why is the sky blue".into()));
+        assert_eq!(ai_search("ai why is the sky blue", false)[0], RootItem::Ask("why is the sky blue".into()));
+        assert!(ai_search("traduire", true).contains(&RootItem::AiTask(Task::Translate)));
+        assert!(!ai_search("traduire", false).contains(&RootItem::AiTask(Task::Translate)));
+        assert!(!ai_search("ai", false).iter().any(|i| matches!(i, RootItem::Ask(_))));
+    }
+
+    #[test]
     fn apps_come_before_commands() {
         let quicktime = App { name: "QuickTime Player".into(), file_name: "QuickTime Player".into(), path: "/q.app".into() };
         let apps = Catalog::with_apps(vec![quicktime.clone()]);
-        assert_eq!(search("", false, &apps).len(), 12);
+        assert_eq!(search("", false, &apps).len(), 13);
         assert_eq!(
             results("qui", &apps),
             [RootItem::App(quicktime), RootItem::Command(Command::Processes), RootItem::Command(Command::Quit)]

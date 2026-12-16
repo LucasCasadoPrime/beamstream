@@ -38,7 +38,8 @@ impl App {
     }
 
     pub(super) fn choose_preference(&mut self, index: usize) {
-        match choices(&self.prefs).get(index) {
+        let models = self.shared.ai_models.lock().unwrap().clone();
+        match choices(&self.prefs, &models).get(index) {
             Some(Choice::Hotkey) => self.start_recording(),
             Some(Choice::LaunchAtLogin) => self.toggle_launch_at_login(),
             Some(Choice::WindowShortcuts) => {
@@ -50,6 +51,8 @@ impl App {
             // The new keyword is typed in the search field.
             Some(&Choice::Engine(n)) => self.start_prompt(Prompt::Keyword(n)),
             Some(Choice::EditEngines) => self.edit_preferences_file(),
+            Some(&Choice::AiModel(n)) => self.choose_ai_model(n),
+            Some(Choice::AiSetup) => self.set_up_ai(),
             None => {}
         }
     }
@@ -98,7 +101,7 @@ impl App {
         }
     }
 
-    fn save_preferences(&self) {
+    pub(super) fn save_preferences(&self) {
         if self.screenshot.is_none() {
             self.prefs.save();
         }

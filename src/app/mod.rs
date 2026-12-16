@@ -1,6 +1,7 @@
 //! The launcher window: owns the UI state, routes to the feature views,
 //! and turns their clicks and the keyboard into actions.
 
+mod ai;
 mod demo;
 mod effects;
 mod extensions;
@@ -14,6 +15,7 @@ mod welcome;
 
 pub use screenshot::Request as ScreenshotRequest;
 
+use crate::features::ai as llm;
 use crate::features::apps::{self, icons::Icons, Catalog};
 use crate::features::change_case::{self, Case};
 use crate::features::clipboard::{self, settings, settings_view, Entry, History, PrimaryAction};
@@ -60,6 +62,8 @@ enum View {
     Extension,
     /// The welcome tour, at `App::welcome_step`.
     Welcome,
+    /// The AI conversation in `Shared::ai`; the search field takes the next question.
+    Ai,
 }
 
 /// An action waiting for ↩ to confirm it, or esc to cancel.
@@ -81,6 +85,7 @@ impl View {
             "snippets" => View::Snippets,
             "emoji" => View::Emoji,
             "processes" => View::Processes,
+            "ai" => View::Ai,
             _ => View::Root,
         }
     }
@@ -98,6 +103,7 @@ impl View {
             View::Processes => processes::view::HINT,
             View::Extension => "Search...",
             View::Welcome => "",
+            View::Ai => llm::view::HINT,
         }
     }
 }
@@ -182,12 +188,14 @@ impl App {
             None => {
                 files::index::refresh(app.shared.clone(), cc.egui_ctx.clone());
                 convert::rates::refresh(app.shared.clone());
+                app.refresh_ai_models();
                 app.start_background(&cc.egui_ctx);
             }
             Some(request) => {
                 demo::fill(&mut app.shared.history.lock().unwrap());
                 demo::fill_files(&mut app.shared.files.lock().unwrap());
                 demo::fill_snippets(&mut app.snippets);
+                demo::fill_ai(&app.shared);
                 app.selection = Some(demo::SELECTION.into());
                 app.prev_app = Some(demo::FRONT_APP.into());
                 let view = request.view.unwrap_or_default();
@@ -276,6 +284,7 @@ impl App {
             apps::index::refresh(self.shared.clone(), ctx.clone());
             files::index::refresh(self.shared.clone(), ctx.clone());
             convert::rates::refresh(self.shared.clone());
+            self.refresh_ai_models();
         }
         let message = self.shared.toast.lock().unwrap().take();
         if let Some(t) = message {
@@ -304,6 +313,7 @@ impl App {
         let ask_accessibility = self.screenshot.is_none() && !crate::platform::accessibility_trusted(false);
         #[cfg(not(target_os = "macos"))]
         let ask_accessibility = false;
+        let ai_model = self.ai_model();
         let sources = Sources {
             apps: &self.shared.apps.lock().unwrap(),
             files: &mut self.shared.files.lock().unwrap(),
@@ -313,6 +323,8 @@ impl App {
             processes: &self.shared.processes.lock().unwrap(),
             extensions: &self.extensions,
             extension_results: &self.shared.extension_results.lock().unwrap(),
+            ai_model: ai_model.as_deref(),
+            has_selection: self.selection.as_ref().is_some_and(|s| !s.trim().is_empty()),
         };
         launcher::items(&self.query, ask_accessibility, sources)
     }
@@ -343,13 +355,13 @@ impl App {
             View::Clipboard => self.clipboard_items().len(),
             View::Cases => self.case_items().len(),
             View::Settings => settings::OPTION_COUNT,
-            View::Preferences => choices(&self.prefs).len(),
+            View::Preferences => choices(&self.prefs, &self.shared.ai_models.lock().unwrap()).len(),
             View::Files => self.file_items().len(),
             View::Snippets => self.snippet_items().len(),
             View::Emoji => self.emoji_items().len(),
             View::Processes => self.process_items().len(),
             View::Extension => self.extension_items().len(),
-            View::Welcome => 0,
+            View::Welcome | View::Ai => 0,
         }
     }
 
@@ -358,6 +370,7 @@ impl App {
     fn run_command(&mut self, cmd: Command) {
         match cmd {
             Command::ClipboardHistory => self.go(View::Clipboard),
+            Command::AiChat => self.go(View::Ai),
             Command::ChangeCase => self.go(View::Cases),
             Command::SearchFiles => self.go(View::Files),
             Command::Snippets => self.go(View::Snippets),
@@ -418,6 +431,8 @@ impl App {
                     }
                 }
                 Some(RootItem::Convert(c)) => self.use_answer(&c.answer, alternate),
+                Some(RootItem::Ask(question)) => self.ask_ai(&question),
+                Some(RootItem::AiTask(task)) => self.run_ai_task(task),
                 Some(RootItem::Command(c)) => self.run_command(c),
                 Some(RootItem::System(a)) if a.needs_confirmation() => self.confirm = Some(Confirm::EmptyTrash),
                 Some(RootItem::System(a)) => self.run_system(a),
@@ -465,7 +480,7 @@ impl App {
                     self.stop_process(&p, alternate);
                 }
             }
-            View::Welcome => {}
+            View::Welcome | View::Ai => {}
             View::Extension => {
                 let item = self.extension_items().get(index).cloned();
                 if let (Some(e), Some(item)) = (self.active_extension.clone(), item) {
@@ -502,6 +517,10 @@ impl App {
             self.welcome_keys(ctx);
             return;
         }
+        if self.view == View::Ai {
+            self.ai_keys(ctx);
+            return;
+        }
         if self.prompt.is_some() {
             let k = Keys::read(ctx, false);
             if k.esc {
@@ -532,6 +551,12 @@ impl App {
         }
         if k.back && self.view != View::Root {
             self.go(View::Root);
+            return;
+        }
+        // Tab asks the AI whatever was typed, without the "ai" keyword if it was used.
+        if k.tab && self.view == View::Root && !self.query.trim().is_empty() {
+            let typed = self.query.clone();
+            self.ask_ai(llm::keyword_question(&typed).unwrap_or(&typed));
             return;
         }
         if k.enter || k.cmd_enter {
@@ -582,6 +607,7 @@ impl App {
         let focus = self.shared.visible.load(Ordering::SeqCst);
         let hint = self.prompt_hint().unwrap_or_else(|| match (&self.view, &self.active_extension) {
             (View::Extension, Some(e)) => format!("Search {}...", e.manifest.name),
+            (View::Ai, _) if !self.shared.ai.lock().unwrap().messages.is_empty() => llm::view::FOLLOW_UP_HINT.to_string(),
             _ => self.view.hint().to_string(),
         });
         if chrome::header(ui, header, self.view != View::Root, &mut self.query, &hint, focus) {
@@ -600,11 +626,13 @@ impl App {
             View::Root => {
                 let items = self.root_items();
                 let answer = calculator::answer(&self.query);
+                let ai_model = self.ai_model();
                 let cx = launcher::view::Context {
                     query: &self.query,
                     answer: answer.as_deref(),
                     selection: self.selection.as_deref(),
                     window_shortcuts: self.prefs.window_shortcuts,
+                    ai_model: ai_model.as_deref(),
                 };
                 launcher::view::draw(&mut body_ui, &mut self.list, &items, &cx, &mut self.icons)
             }
@@ -621,6 +649,7 @@ impl App {
                 settings_view::draw(&mut body_ui, &mut self.list, &current)
             }
             View::Preferences => {
+                let ai_models = self.shared.ai_models.lock().unwrap().clone();
                 let state = prefs::view::State {
                     launch_at_login: self.launch_at_login,
                     recording: self.recording_hotkey,
@@ -628,6 +657,7 @@ impl App {
                         Some(Prompt::Keyword(n)) => Some((n, self.query.trim())),
                         _ => None,
                     },
+                    ai_models: &ai_models,
                 };
                 prefs::view::draw(&mut body_ui, &mut self.list, &self.prefs, &state)
             }
@@ -659,6 +689,12 @@ impl App {
                 }
                 None => None,
             },
+            View::Ai => {
+                let conversation = self.shared.ai.lock().unwrap().clone();
+                let models = self.shared.ai_models.lock().unwrap().clone();
+                llm::view::draw(&mut body_ui, &conversation, &models);
+                None
+            }
             // Drawn above, in place of the header and the list.
             View::Welcome => None,
         };
@@ -722,6 +758,15 @@ impl App {
                 None => "Extension".to_string(),
             },
             View::Welcome => format!("Welcome  ·  {} of {}", self.welcome_step + 1, tour::STEPS.len()),
+            View::Ai => {
+                let c = self.shared.ai.lock().unwrap();
+                let model = if c.model.is_empty() { self.ai_model().unwrap_or_else(|| "Ollama".into()) } else { c.model.clone() };
+                if c.is_busy() {
+                    format!("AI  ·  {model}  ·  answering…")
+                } else {
+                    format!("AI  ·  {model}")
+                }
+            }
         })
     }
 
@@ -740,7 +785,7 @@ impl App {
             View::Cases => change_case::view::shortcuts(target),
             View::Settings => settings_view::shortcuts(),
             View::Preferences => prefs::view::shortcuts(
-                choices(&self.prefs).get(self.list.selected).copied(),
+                choices(&self.prefs, &self.shared.ai_models.lock().unwrap()).get(self.list.selected).copied(),
                 self.recording_hotkey,
                 matches!(self.prompt, Some(Prompt::Keyword(_))),
             ),
@@ -752,6 +797,10 @@ impl App {
             View::Processes => processes::view::shortcuts(!self.process_items().is_empty()),
             View::Extension => ext::view::item_shortcuts(self.extension_items().get(self.list.selected)),
             View::Welcome => tour::view::shortcuts(self.welcome_step, self.recording_hotkey),
+            View::Ai => {
+                let models = self.shared.ai_models.lock().unwrap().clone();
+                llm::view::shortcuts(&self.shared.ai.lock().unwrap(), &models, !self.query.trim().is_empty(), target)
+            }
         }
     }
 }

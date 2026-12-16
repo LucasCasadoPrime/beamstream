@@ -4,7 +4,7 @@
 use super::{Command, RootItem};
 use crate::features::apps::icons::Icons;
 use crate::features::{
-    apps, calculator, change_case, convert, emoji, extensions, files, preferences, processes, snippets, system, web,
+    ai, apps, calculator, change_case, convert, emoji, extensions, files, preferences, processes, snippets, system, web,
     windows,
 };
 use crate::ui::chrome::Shortcut;
@@ -17,6 +17,7 @@ pub const HINT: &str = "Search for commands...";
 fn icon(c: Command) -> Icon {
     match c {
         Command::ClipboardHistory => Icon::Glyph(ACCENT, "C"),
+        Command::AiChat => ai::view::ICON,
         Command::ChangeCase => change_case::view::ICON,
         Command::SearchFiles => files::view::ICON,
         Command::Snippets => snippets::view::ICON,
@@ -41,6 +42,8 @@ pub struct Context<'a> {
     pub selection: Option<&'a str>,
     /// Window layouts show their global shortcut.
     pub window_shortcuts: bool,
+    /// The AI model that answers, named on the Ask row.
+    pub ai_model: Option<&'a str>,
 }
 
 /// Draws the root items. Returns the clicked row.
@@ -61,6 +64,7 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
                 RootItem::Web(_) => "Web",
                 RootItem::Emoji(_) => "Emoji",
                 RootItem::Calc => "Calculator",
+                RootItem::Ask(_) | RootItem::AiTask(_) => "AI",
                 RootItem::Convert(_) => "Conversion",
                 RootItem::App(_) => "Applications",
                 RootItem::Command(_) if expression.is_empty() => "Commands",
@@ -82,6 +86,8 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
                 RootItem::Web(search) => web::view::row(ui, list, i, search),
                 RootItem::Emoji(g) => emoji::view::row(ui, list, i, g, icons),
                 RootItem::Calc => calculator::view::row(ui, list, i, cx.answer.unwrap_or_default(), expression),
+                RootItem::Ask(question) => ai::view::ask_row(ui, list, i, question, cx.ai_model.unwrap_or("AI")),
+                RootItem::AiTask(t) => ai::view::task_row(ui, list, i, *t, cx.selection),
                 RootItem::Convert(c) => convert::view::row(ui, list, i, c),
                 RootItem::App(a) => {
                     let texture = icons.get(ui.ctx(), &a.path);
@@ -109,6 +115,8 @@ pub fn shortcuts(item: Option<&RootItem>, target: &str) -> Vec<Shortcut> {
         Some(RootItem::ExtensionItem(_, item)) => extensions::view::item_shortcuts(Some(item)),
         Some(RootItem::Extension(_)) => vec![("Open Extension".into(), "↩")],
         Some(RootItem::Web(_)) => web::view::shortcuts(),
+        Some(RootItem::Ask(_)) => ai::view::root_shortcuts(None),
+        Some(RootItem::AiTask(t)) => ai::view::root_shortcuts(Some(*t)),
         Some(RootItem::Emoji(_)) => emoji::view::shortcuts(target),
         Some(RootItem::Window(_)) => windows::view::shortcuts(),
         Some(RootItem::Snippet(_)) => snippets::view::root_shortcuts(target),

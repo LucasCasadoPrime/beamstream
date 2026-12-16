@@ -1,5 +1,7 @@
 //! Sample content for screenshot runs, kept in memory only.
 
+use super::shared::Shared;
+use crate::features::ai::{ollama::Event, Models};
 use crate::features::clipboard::History;
 use crate::features::files::{self, File};
 use crate::features::snippets::Snippets;
@@ -41,4 +43,14 @@ pub fn fill_snippets(snippets: &mut Snippets) {
         snippets.add("Address", "12 rue de la Paix\n75002 Paris");
         snippets.add("Signature", "Best regards,\nCamille Martin");
     }
+}
+
+/// Two installed models and a finished conversation, for the AI view and the Ask rows.
+pub fn fill_ai(shared: &Shared) {
+    *shared.ai_models.lock().unwrap() = Models::Ready(vec!["gemma3:4b".into(), "llama3.2:3b".into()]);
+    let mut c = shared.ai.lock().unwrap();
+    let generation = c.start("gemma3:4b", None, "How do I read a file line by line in Rust?");
+    let answer = "Use a **BufReader** and its `lines()` method:\n\n```rust\nuse std::fs::File;\nuse std::io::{BufRead, BufReader};\n\nlet file = File::open(\"notes.txt\")?;\nfor line in BufReader::new(file).lines() {\n    println!(\"{}\", line?);\n}\n```\n\n- `lines()` yields each line without its newline.\n- Each line is a `Result`, since reading can fail.";
+    c.receive(generation, Event::Text(answer.into()));
+    c.receive(generation, Event::Done);
 }

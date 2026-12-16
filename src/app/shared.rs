@@ -1,5 +1,6 @@
 //! State shared between the UI and the background threads (hotkey, tray, clipboard watcher).
 
+use crate::features::ai::{Conversation, Models};
 use crate::features::apps::Catalog;
 use crate::features::clipboard::History;
 use crate::features::convert::Rates;
@@ -29,6 +30,10 @@ pub struct Shared {
     pub processes: Mutex<Processes>,
     /// The latest results of each extension.
     pub extension_results: Mutex<Results>,
+    /// The conversation in the AI view, written to as answers stream in.
+    pub ai: Mutex<Conversation>,
+    /// The models Ollama has installed, as last checked.
+    pub ai_models: Mutex<Models>,
     pub summon: Mutex<Summon>,
     pub visible: AtomicBool,
     /// Pasteboard change count of our own last write.
@@ -48,6 +53,8 @@ impl Shared {
             rates: Mutex::new(rates),
             processes: Mutex::new(Processes::default()),
             extension_results: Mutex::new(Results::default()),
+            ai: Mutex::new(Conversation::default()),
+            ai_models: Mutex::new(Models::default()),
             summon: Mutex::new(Summon::default()),
             visible: AtomicBool::new(true),
             own_change: AtomicIsize::new(-1),
