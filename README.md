@@ -23,7 +23,13 @@ Beamstream is open source and extensible: anyone can add their own results and a
 
 ## Install
 
-Download **Beamstream.zip** from the [latest release](https://github.com/LucasCasadoPrime/beamstream/releases/latest),
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask lucascasadoprime/tap/beamstream
+```
+
+Or download **Beamstream.zip** from the [latest release](https://github.com/LucasCasadoPrime/beamstream/releases/latest),
 unzip it and move **Beamstream.app** to Applications. It is signed and notarized by Apple, and runs on
 Apple Silicon and Intel Macs with macOS 13 or later.
 
@@ -118,6 +124,10 @@ Mac without a Gatekeeper warning. It needs, once:
    Settings › Accounts › Manage Certificates › + › Developer ID Application;
 2. notarization credentials, with an app-specific password from account.apple.com:
    `xcrun notarytool store-credentials beamstream --apple-id <Apple ID> --team-id <Team ID>`.
+
+After attaching the zip to the release (as `Beamstream.zip`), update `version` and `sha256`
+(`shasum -a 256 Beamstream.zip`) in `Casks/beamstream.rb` of
+[homebrew-tap](https://github.com/LucasCasadoPrime/homebrew-tap), so `brew upgrade` finds it.
 
 ## Settings
 
