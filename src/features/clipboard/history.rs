@@ -38,10 +38,11 @@ pub fn now() -> i64 {
 }
 
 impl History {
-    /// Reads the saved history and settings; with `persist` false, changes are never written back.
+    /// Reads the saved history and settings. With `persist` false (screenshot runs), the saved entries
+    /// are left out, since screenshots get shared, and changes are never written back.
     pub fn load(persist: bool) -> History {
         let store = Store::open();
-        let saved = store.as_ref().map(Store::load_history).unwrap_or_default();
+        let saved = if persist { store.as_ref().map(Store::load_history).unwrap_or_default() } else { Default::default() };
         let settings = store.as_ref().map(Store::load_settings).unwrap_or_default();
         let mut h = History {
             entries: saved.entries,

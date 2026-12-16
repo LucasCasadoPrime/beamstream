@@ -1,7 +1,21 @@
 # Beamstream
 
-A keyboard launcher for macOS, written in Rust with [egui](https://github.com/emilk/egui).
-It runs in the background, with no Dock icon, and opens with a global hotkey.
+A free, open source keyboard launcher for macOS, in the spirit of Raycast and Alfred, written in Rust
+with [egui](https://github.com/emilk/egui). It runs in the background, with no Dock icon, and opens
+with a global hotkey: apps, files, clipboard history, snippets, window layouts, a calculator,
+conversions, emoji and more, all from one search field.
+
+**[Download the latest release](https://github.com/LucasCasadoPrime/beamstream/releases/latest)**
+(signed and notarized, Apple Silicon and Intel, macOS 13 or later).
+
+![The Beamstream search window listing its commands](docs/images/commands.png)
+
+| | |
+|---|---|
+| ![Converting 50 euros to dollars](docs/images/conversion.png) | ![The clipboard history with a detail panel](docs/images/clipboard.png) |
+| **Calculator and conversions**, units and currencies | **Clipboard history**, searchable, with pins |
+| ![Searching emoji for "fire"](docs/images/emoji.png) | ![The World Clock extension](docs/images/extension.png) |
+| **Emoji and symbols**, in English and French | **Extensions**, small scripts in any language |
 
 Beamstream is open source and extensible: anyone can add their own results and actions with an
 [extension](#extensions), a small script in any language. Contributions are welcome, see
