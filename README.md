@@ -125,9 +125,10 @@ Mac without a Gatekeeper warning. It needs, once:
 2. notarization credentials, with an app-specific password from account.apple.com:
    `xcrun notarytool store-credentials beamstream --apple-id <Apple ID> --team-id <Team ID>`.
 
-After attaching the zip to the release (as `Beamstream.zip`), update `version` and `sha256`
-(`shasum -a 256 Beamstream.zip`) in `Casks/beamstream.rb` of
-[homebrew-tap](https://github.com/getbeamstream/homebrew-tap), so `brew upgrade` finds it.
+Then `scripts/publish-release.sh` tags the version from Cargo.toml, uploads the zip to a draft, runs
+the **Publish release** workflow (`.github/workflows/publish-release.yml`), which publishes it as
+`Beamstream.zip` under github-actions, and updates `version` and `sha256` in `Casks/beamstream.rb`
+of [homebrew-tap](https://github.com/getbeamstream/homebrew-tap), so `brew upgrade` finds it.
 
 ## Settings
 

@@ -1,0 +1,47 @@
+# Publishes a release from a notarized zip that scripts/publish-release.sh uploaded to a draft.
+#
+# Signing and notarization need the Developer ID certificate, which stays on the maintainer's Mac, so
+# the zip is built there. Publishing it from here makes the release appear under the project rather
+# than a personal account.
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, without the "v" (its tag must already be pushed)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Download the zip from the draft
+        run: gh release download "upload-v$VERSION" --pattern Beamstream.zip
+
+      - name: Publish the release
+        run: |
+          {
+            echo "Install with [Homebrew](https://brew.sh):"
+            echo
+            echo '```sh'
+            echo "brew install --cask getbeamstream/tap/beamstream"
+            echo '```'
+            echo
+            echo "Or download **Beamstream.zip** below, unzip it and move Beamstream.app to Applications."
+            echo "Signed and notarized by Apple; Apple Silicon and Intel, macOS 13 or later."
+            echo
+            echo "SHA-256: \`$(sha256sum Beamstream.zip | cut -d' ' -f1)\`"
+          } > notes.md
+          gh release create "v$VERSION" Beamstream.zip --verify-tag --title "Beamstream $VERSION" \
+            --notes-file notes.md --generate-notes --latest
+
+      - name: Delete the draft
+        run: gh release delete "upload-v$VERSION" --yes

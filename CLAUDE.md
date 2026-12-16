@@ -14,6 +14,7 @@ cargo test                       # unit tests live next to the code, in the same
 cargo run -- --screenshot out.png --view root --query "time"
 scripts/bundle.sh [--install]    # signed Beamstream.app; --install copies it to ~/Applications
 scripts/bundle.sh --release      # universal, Developer ID signed, notarized zip for a GitHub release
+scripts/publish-release.sh       # tag, publish that zip through the Publish release workflow, update the cask
 scripts/install-extension.sh <name>
 ```
 
