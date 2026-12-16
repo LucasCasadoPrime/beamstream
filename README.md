@@ -3,7 +3,7 @@
 A free, open source keyboard launcher for macOS, in the spirit of Raycast and Alfred, written in Rust
 with [egui](https://github.com/emilk/egui). It runs in the background, with no Dock icon, and opens
 with a global hotkey: apps, files, clipboard history, snippets, window layouts, a calculator,
-conversions, emoji and more, all from one search field.
+conversions, emoji, AI and more, all from one search field.
 
 **[Website](https://getbeamstream.github.io)** · **[Download the latest release](https://github.com/getbeamstream/beamstream/releases/latest)**
 (signed and notarized, Apple Silicon and Intel, macOS 13 or later).
@@ -14,8 +14,8 @@ conversions, emoji and more, all from one search field.
 |---|---|
 | ![Converting 50 euros to dollars](docs/images/conversion.png) | ![The clipboard history with a detail panel](docs/images/clipboard.png) |
 | **Calculator and conversions**, units and currencies | **Clipboard history**, searchable, with pins |
-| ![Searching emoji for "fire"](docs/images/emoji.png) | ![The World Clock extension](docs/images/extension.png) |
-| **Emoji and symbols**, in English and French | **Extensions**, small scripts in any language |
+| ![An AI answer with code](docs/images/ai.png) | ![The World Clock extension](docs/images/extension.png) |
+| **AI**, local with Ollama, or Claude and OpenAI | **Extensions**, small scripts in any language |
 
 Beamstream is open source and extensible: anyone can add their own results and actions with an
 [extension](#extensions), a small script in any language. Contributions are welcome, see
