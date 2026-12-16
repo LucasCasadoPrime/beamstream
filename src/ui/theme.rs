@@ -8,7 +8,7 @@ pub const HEADER_H: f32 = 56.0;
 pub const FOOTER_H: f32 = 40.0;
 pub const ROW_H: f32 = 40.0;
 
-pub const BG: Color32 = Color32::from_rgba_premultiplied(28, 28, 30, 250);
+pub const BG: Color32 = Color32::from_rgba_premultiplied(28, 28, 30, 255);
 pub const BORDER: Color32 = Color32::from_rgba_premultiplied(70, 70, 74, 255);
 pub const SEPARATOR: Color32 = Color32::from_rgba_premultiplied(52, 52, 56, 255);
 pub const TEXT: Color32 = Color32::from_rgb(236, 236, 238);

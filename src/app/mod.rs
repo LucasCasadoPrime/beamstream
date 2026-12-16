@@ -211,6 +211,10 @@ impl App {
             app.load_extensions();
             if !app.prefs.welcomed {
                 app.view = View::Welcome;
+                // Opened from the Finder or Launchpad, the window appears but doesn't always get the
+                // keyboard; the tour needs it, so its keys (↩, esc) work without a click first.
+                #[cfg(target_os = "macos")]
+                crate::platform::on_main(crate::platform::show_app);
             }
         }
         app
