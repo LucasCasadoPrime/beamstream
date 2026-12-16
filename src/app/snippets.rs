@@ -29,7 +29,7 @@ impl App {
 
     /// ⌘S in the clipboard history: asks a name for a snippet holding the selected entry.
     pub(super) fn save_entry_as_snippet(&mut self) {
-        if let Some(entry) = self.clipboard_items().get(self.list.selected) {
+        if let Some(entry) = self.shown_clipboard().get(self.list.selected) {
             let text = entry.text.clone();
             self.start_prompt(Prompt::SnippetName(text));
         }

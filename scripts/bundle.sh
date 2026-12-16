@@ -49,6 +49,15 @@ if [ -z "$IDENTITY" ]; then
     IDENTITY=-
 fi
 
+# A release is built from committed code that passes its tests, so it matches a commit on GitHub.
+if [ "$MODE" = "--release" ]; then
+    if [ -n "$(git status --porcelain)" ]; then
+        echo "--release needs a clean working tree: commit or stash your changes first."
+        exit 1
+    fi
+    cargo test --quiet
+fi
+
 # The executable: native for everyday builds, both architectures for a release.
 if [ "$MODE" = "--release" ]; then
     for target in aarch64-apple-darwin x86_64-apple-darwin; do

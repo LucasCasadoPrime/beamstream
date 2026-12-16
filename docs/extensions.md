@@ -49,8 +49,11 @@ keystroke runs it again.
 - **`BEAMSTREAM_EXTENSION_DIR`**: the same folder, as an environment variable.
 - **`PATH`**: yours plus `/opt/homebrew/bin` and `/usr/local/bin`, so Homebrew tools are found.
 
-The command is stopped after **5 seconds**. While it runs, Beamstream keeps showing the previous
-results, and only the newest query typed meanwhile is run next, so a slow command never piles up.
+The command is stopped after **5 seconds**, together with anything it started (it runs in a process
+group of its own). Only the first megabyte of output is read. While it runs, Beamstream keeps showing
+the previous results, and only the newest query typed meanwhile is run next, so a slow command never
+piles up. A command that leaves a process running with its output still open is stopped too: start
+background work with its output redirected (`… > /dev/null 2>&1 &`).
 
 ## What the command prints
 
@@ -112,8 +115,10 @@ fi
   `extensions/hello-world/hello.sh` does.
 - Keep it fast: the command runs on each keystroke. Cache slow lookups in a file in your folder.
 - Test it in a terminal first: `./clock.sh tok | python3 -m json.tool`.
-- Extensions run with your permissions, like any script you run. Read the code of an extension
-  before installing it.
+- Extensions run with your permissions **and Beamstream's**: a script it starts can use what you
+  allowed Beamstream to do (Accessibility, so reading other apps and typing in them; Files and
+  Folders; Automation). Only install extensions whose code you have read, or that come from this
+  repository's `extensions/` folder, where every one is reviewed.
 
 ## Sharing an extension
 

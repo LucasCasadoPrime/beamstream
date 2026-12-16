@@ -31,6 +31,8 @@ pub struct History {
     pub settings: Settings,
     /// None keeps everything in memory only (screenshot runs).
     store: Option<Store>,
+    /// The name an unreadable history file was given when it was set aside, to tell the user once.
+    pub set_aside: Option<String>,
 }
 
 pub fn now() -> i64 {
@@ -42,13 +44,17 @@ impl History {
     /// are left out, since screenshots get shared, and changes are never written back.
     pub fn load(persist: bool) -> History {
         let store = Store::open();
-        let saved = if persist { store.as_ref().map(Store::load_history).unwrap_or_default() } else { Default::default() };
+        let (saved, set_aside) = match (&store, persist) {
+            (Some(s), true) => s.load_history(),
+            _ => Default::default(),
+        };
         let settings = store.as_ref().map(Store::load_settings).unwrap_or_default();
         let mut h = History {
             entries: saved.entries,
             next_id: saved.next_id.max(1),
             settings,
             store: if persist { store } else { None },
+            set_aside,
         };
         h.prune();
         h
@@ -152,7 +158,7 @@ mod tests {
     use super::*;
 
     fn memory() -> History {
-        History { entries: Vec::new(), next_id: 1, settings: Settings::default(), store: None }
+        History { entries: Vec::new(), next_id: 1, settings: Settings::default(), store: None, set_aside: None }
     }
 
     #[test]

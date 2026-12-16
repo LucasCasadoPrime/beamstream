@@ -5,8 +5,14 @@ use super::http::{self, Problem};
 use super::{system_prompt, Provider, State, Status, PROVIDERS};
 use crate::app::shared::Shared;
 use eframe::egui;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Hosted providers are asked for their models at most this often; Ollama, on this Mac, every time.
+const HOSTED_CHECK_EVERY: Duration = Duration::from_secs(15 * 60);
+
+/// When each hosted provider was last asked, by its position in `PROVIDERS`.
+static LAST_CHECKED: Mutex<[Option<Instant>; 3]> = Mutex::new([None; 3]);
 
 /// The provider's API key, when one is saved.
 fn key(provider: Provider) -> Option<String> {
@@ -16,10 +22,18 @@ fn key(provider: Provider) -> Option<String> {
     return provider.key_account().and(None);
 }
 
-/// Asks every provider for its models, `after` a wait (for Ollama to start), and keeps the
-/// answers in `Shared::ai_models`, each as it arrives.
-pub fn refresh_models(shared: Arc<Shared>, ctx: egui::Context, ollama_url: String, after: Duration) {
-    for provider in PROVIDERS {
+/// Asks the providers for their models, `after` a wait (for Ollama to start), and keeps the answers
+/// in `Shared::ai_models`, each as it arrives. Claude and OpenAI are skipped when asked recently,
+/// unless `force` (a key was just saved).
+pub fn refresh_models(shared: Arc<Shared>, ctx: egui::Context, ollama_url: String, after: Duration, force: bool) {
+    for (i, provider) in PROVIDERS.into_iter().enumerate() {
+        if provider != Provider::Ollama {
+            let mut last = LAST_CHECKED.lock().unwrap();
+            if !force && last[i].is_some_and(|t| t.elapsed() < HOSTED_CHECK_EVERY) {
+                continue;
+            }
+            last[i] = Some(Instant::now());
+        }
         let (shared, ctx, url) = (shared.clone(), ctx.clone(), ollama_url.clone());
         std::thread::spawn(move || {
             std::thread::sleep(after);

@@ -31,9 +31,11 @@ impl Store {
         storage::dir().map(|dir| Store { dir })
     }
 
-    /// The saved history, or an empty one if missing or unreadable.
-    pub fn load_history(&self) -> Saved {
-        storage::read(&self.dir, HISTORY_FILE).unwrap_or_default()
+    /// The saved history, or an empty one if missing. An unreadable file is renamed rather than
+    /// overwritten by the next copy; its new name comes back too.
+    pub fn load_history(&self) -> (Saved, Option<String>) {
+        let (saved, aside) = storage::read_or_set_aside(&self.dir, HISTORY_FILE);
+        (saved.unwrap_or_default(), aside)
     }
 
     pub fn load_settings(&self) -> Settings {

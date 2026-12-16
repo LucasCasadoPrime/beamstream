@@ -1,11 +1,13 @@
 //! Currency exchange rates: the European Central Bank's daily reference rates, fetched from
-//! frankfurter.dev at most every few hours and kept in rates.json for offline use.
+//! frankfurter.dev only when a currency conversion is typed, at most every few hours, and kept in
+//! rates.json for offline use. Nothing is fetched for someone who never converts money.
 
 use crate::app::shared::Shared;
 use crate::storage;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use eframe::egui;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Arc;
 
 const FILE: &str = "rates.json";
@@ -14,7 +16,11 @@ const SOURCE: &str = "https://api.frankfurter.dev/v1/latest";
 const REFRESH_AFTER_SECS: i64 = 6 * 3600;
 const TIMEOUT_SECS: &str = "10";
 
+/// After a failed fetch (offline, say), the next try waits this long, so typing doesn't retry on every key.
+const RETRY_AFTER_SECS: i64 = 60;
+
 static FETCHING: AtomicBool = AtomicBool::new(false);
+static LAST_TRY: AtomicI64 = AtomicI64::new(0);
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Rates {
@@ -57,17 +63,24 @@ impl Rates {
     }
 }
 
-/// Fetches new rates in the background when the saved ones are old; does nothing if a fetch is running.
-pub fn refresh(shared: Arc<Shared>) {
-    if !shared.rates.lock().unwrap().is_stale() || FETCHING.swap(true, Ordering::SeqCst) {
+/// Fetches new rates in the background when the saved ones are old; does nothing if a fetch is
+/// running or one was tried less than a minute ago. Called when a currency conversion is typed.
+pub fn refresh(shared: Arc<Shared>, ctx: egui::Context) {
+    let now = chrono::Utc::now().timestamp();
+    if !shared.rates.lock().unwrap().is_stale() || now - LAST_TRY.load(Ordering::SeqCst) < RETRY_AFTER_SECS {
         return;
     }
+    if FETCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    LAST_TRY.store(now, Ordering::SeqCst);
     std::thread::spawn(move || {
         if let Some(rates) = fetch() {
             if let Some(dir) = storage::dir() {
                 storage::write(&dir, FILE, &rates, false);
             }
             *shared.rates.lock().unwrap() = rates;
+            ctx.request_repaint();
         }
         FETCHING.store(false, Ordering::SeqCst);
     });

@@ -66,6 +66,20 @@ enum View {
     Ai,
 }
 
+/// The rows drawn in the last frame. Keys act on them, so ↩ runs what was on screen even when
+/// background work changed the data since: processes re-sorted by CPU, a new copy in the history,
+/// fresh extension results.
+#[derive(Default)]
+enum Drawn {
+    #[default]
+    Nothing,
+    Root(Vec<RootItem>),
+    Clipboard(Vec<Entry>),
+    Files(Vec<File>),
+    Processes(Vec<Process>),
+    Extension(Vec<ext::Item>),
+}
+
 /// An action waiting for ↩ to confirm it, or esc to cancel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Confirm {
@@ -114,6 +128,8 @@ pub struct App {
     query: String,
     last_query: String,
     list: ListState,
+    /// What the list showed last frame.
+    drawn: Drawn,
     seen_generation: u64,
     /// Selected text and front app captured by the hotkey.
     selection: Option<String>,
@@ -159,6 +175,7 @@ impl App {
             query: String::new(),
             last_query: String::new(),
             list: ListState::default(),
+            drawn: Drawn::Nothing,
             seen_generation: 0,
             selection: None,
             prev_app: None,
@@ -187,7 +204,6 @@ impl App {
         match screenshot {
             None => {
                 files::index::refresh(app.shared.clone(), cc.egui_ctx.clone());
-                convert::rates::refresh(app.shared.clone());
                 app.refresh_ai_models();
                 app.start_background(&cc.egui_ctx);
             }
@@ -214,6 +230,10 @@ impl App {
                 }
                 app.query = request.query.unwrap_or_default();
             }
+        }
+        let set_aside = app.shared.history.lock().unwrap().set_aside.take();
+        if let Some(name) = set_aside {
+            app.say(format!("The clipboard history couldn't be read; it was kept as {name}"));
         }
         if app.screenshot.is_none() {
             app.load_extensions();
@@ -263,7 +283,8 @@ impl App {
 
     /// Picks up what the hotkey captured when it last opened the window, and background messages.
     /// Each opening also rereads the preferences and rescans the applications, so newly installed
-    /// ones show up; the file index and exchange rates are renewed when they are old.
+    /// ones show up; the file index is renewed when it is old. Exchange rates wait for a currency
+    /// conversion to be typed.
     fn sync_summon(&mut self, ctx: &egui::Context) {
         let summoned = {
             let s = self.shared.summon.lock().unwrap();
@@ -283,7 +304,6 @@ impl App {
             self.load_extensions();
             apps::index::refresh(self.shared.clone(), ctx.clone());
             files::index::refresh(self.shared.clone(), ctx.clone());
-            convert::rates::refresh(self.shared.clone());
             self.refresh_ai_models();
         }
         let message = self.shared.toast.lock().unwrap().take();
@@ -300,6 +320,7 @@ impl App {
         self.query.clear();
         self.last_query.clear();
         self.list = ListState::top();
+        self.drawn = Drawn::Nothing;
     }
 
     fn say(&mut self, text: impl Into<String>) {
@@ -329,6 +350,28 @@ impl App {
         launcher::items(&self.query, ask_accessibility, sources)
     }
 
+    // The rows on screen, falling back to a fresh list before the first frame of a view.
+
+    fn shown_root(&self) -> Vec<RootItem> {
+        if let Drawn::Root(rows) = &self.drawn { rows.clone() } else { self.root_items() }
+    }
+
+    fn shown_clipboard(&self) -> Vec<Entry> {
+        if let Drawn::Clipboard(rows) = &self.drawn { rows.clone() } else { self.clipboard_items() }
+    }
+
+    fn shown_files(&self) -> Vec<File> {
+        if let Drawn::Files(rows) = &self.drawn { rows.clone() } else { self.file_items() }
+    }
+
+    fn shown_processes(&self) -> Vec<Process> {
+        if let Drawn::Processes(rows) = &self.drawn { rows.clone() } else { self.process_items() }
+    }
+
+    fn shown_extension(&self) -> Vec<ext::Item> {
+        if let Drawn::Extension(rows) = &self.drawn { rows.clone() } else { self.extension_items() }
+    }
+
     fn file_items(&self) -> Vec<File> {
         self.shared.files.lock().unwrap().search(&self.query, files::VIEW_LIMIT)
     }
@@ -351,16 +394,16 @@ impl App {
 
     fn item_count(&self) -> usize {
         match self.view {
-            View::Root => self.root_items().len(),
-            View::Clipboard => self.clipboard_items().len(),
+            View::Root => self.shown_root().len(),
+            View::Clipboard => self.shown_clipboard().len(),
             View::Cases => self.case_items().len(),
             View::Settings => settings::OPTION_COUNT,
             View::Preferences => choices(&self.prefs, &self.shared.ai_models.lock().unwrap()).len(),
-            View::Files => self.file_items().len(),
+            View::Files => self.shown_files().len(),
             View::Snippets => self.snippet_items().len(),
             View::Emoji => self.emoji_items().len(),
-            View::Processes => self.process_items().len(),
-            View::Extension => self.extension_items().len(),
+            View::Processes => self.shown_processes().len(),
+            View::Extension => self.shown_extension().len(),
             View::Welcome | View::Ai => 0,
         }
     }
@@ -416,7 +459,7 @@ impl App {
         }
         let index = self.list.selected;
         match self.view {
-            View::Root => match self.root_items().get(index).cloned() {
+            View::Root => match self.shown_root().get(index).cloned() {
                 Some(RootItem::Process(p)) => self.stop_process(&p, alternate),
                 Some(RootItem::ExtensionItem(e, item)) => self.use_extension_item(&e, &item, alternate),
                 Some(RootItem::Extension(e)) => self.open_extension(e),
@@ -443,7 +486,7 @@ impl App {
                 None => {}
             },
             View::Clipboard => {
-                if let Some(e) = self.clipboard_items().get(index).cloned() {
+                if let Some(e) = self.shown_clipboard().get(index).cloned() {
                     let primary = self.shared.history.lock().unwrap().settings.primary_action;
                     let paste = (primary == PrimaryAction::Paste) != alternate;
                     self.use_entry(&e, paste);
@@ -461,7 +504,7 @@ impl App {
             }
             View::Preferences => self.choose_preference(index),
             View::Files => {
-                if let Some(f) = self.file_items().get(index).cloned() {
+                if let Some(f) = self.shown_files().get(index).cloned() {
                     self.open_file(&f, alternate);
                 }
             }
@@ -476,13 +519,13 @@ impl App {
                 }
             }
             View::Processes => {
-                if let Some(p) = self.process_items().get(index).cloned() {
+                if let Some(p) = self.shown_processes().get(index).cloned() {
                     self.stop_process(&p, alternate);
                 }
             }
             View::Welcome | View::Ai => {}
             View::Extension => {
-                let item = self.extension_items().get(index).cloned();
+                let item = self.shown_extension().get(index).cloned();
                 if let (Some(e), Some(item)) = (self.active_extension.clone(), item) {
                     self.use_extension_item(&e, &item, alternate);
                 }
@@ -563,7 +606,7 @@ impl App {
             self.activate(k.cmd_enter);
         }
         if self.view == View::Clipboard {
-            if let Some(id) = self.clipboard_items().get(self.list.selected).map(|e| e.id) {
+            if let Some(id) = self.shown_clipboard().get(self.list.selected).map(|e| e.id) {
                 if k.pin {
                     self.shared.history.lock().unwrap().toggle_pin(id);
                 }
@@ -626,6 +669,7 @@ impl App {
         let clicked = match self.view {
             View::Root => {
                 let items = self.root_items();
+                self.drawn = Drawn::Root(items.clone());
                 let answer = calculator::answer(&self.query);
                 let ai_model = self.ai_model();
                 let cx = launcher::view::Context {
@@ -639,6 +683,7 @@ impl App {
             }
             View::Clipboard => {
                 let items = self.clipboard_items();
+                self.drawn = Drawn::Clipboard(items.clone());
                 clipboard::view::draw(&mut body_ui, &mut self.list, &items, !self.query.is_empty())
             }
             View::Cases => {
@@ -668,6 +713,7 @@ impl App {
             }
             View::Files => {
                 let items = self.file_items();
+                self.drawn = Drawn::Files(items.clone());
                 let indexing = self.shared.files.lock().unwrap().is_empty_and_indexing();
                 let searching = !self.query.trim().is_empty();
                 files::view::draw(&mut body_ui, &mut self.list, &items, searching, indexing, &mut self.icons)
@@ -683,12 +729,14 @@ impl App {
             }
             View::Processes => {
                 let items = self.process_items();
+                self.drawn = Drawn::Processes(items.clone());
                 processes::view::draw(&mut body_ui, &mut self.list, &items, &mut self.icons)
             }
             View::Extension => match self.active_extension.clone() {
                 Some(e) => {
                     let all = self.shared.extension_results.lock().unwrap();
                     let latest = all.latest(&e.id);
+                    self.drawn = Drawn::Extension(latest.items.to_vec());
                     let results = ext::view::Results { items: latest.items, error: latest.error, running: latest.running };
                     ext::view::draw(&mut body_ui, &mut self.list, &e, &results, &mut self.icons)
                 }
@@ -783,7 +831,7 @@ impl App {
             return vec![("Save Snippet".into(), "↩"), ("Cancel".into(), "esc")];
         }
         match self.view {
-            View::Root => launcher::view::shortcuts(self.root_items().get(self.list.selected), target),
+            View::Root => launcher::view::shortcuts(self.shown_root().get(self.list.selected), target),
             View::Clipboard => {
                 let primary_paste = self.shared.history.lock().unwrap().settings.primary_action == PrimaryAction::Paste;
                 clipboard::view::shortcuts(primary_paste, target)
@@ -796,13 +844,13 @@ impl App {
                 matches!(self.prompt, Some(Prompt::Keyword(_))),
                 matches!(self.prompt, Some(Prompt::ApiKey(_))),
             ),
-            View::Files => files::view::shortcuts(self.file_items().get(self.list.selected)),
+            View::Files => files::view::shortcuts(self.shown_files().get(self.list.selected)),
             View::Snippets => {
                 crate::features::snippets::view::shortcuts(target, self.list.selected < self.snippet_items().len())
             }
             View::Emoji => emoji::view::shortcuts(target),
-            View::Processes => processes::view::shortcuts(!self.process_items().is_empty()),
-            View::Extension => ext::view::item_shortcuts(self.extension_items().get(self.list.selected)),
+            View::Processes => processes::view::shortcuts(!self.shown_processes().is_empty()),
+            View::Extension => ext::view::item_shortcuts(self.shown_extension().get(self.list.selected)),
             View::Welcome => tour::view::shortcuts(self.welcome_step, self.recording_hotkey),
             View::Ai => {
                 let models = self.shared.ai_models.lock().unwrap().clone();
@@ -838,6 +886,10 @@ impl eframe::App for App {
             ctx.request_repaint_after(processes::REFRESH_EVERY);
         }
         self.run_visible_extension();
+        // Exchange rates are fetched only for someone converting money.
+        if self.view == View::Root && self.screenshot.is_none() && convert::asks_for_currency(&self.query) {
+            convert::rates::refresh(self.shared.clone(), ctx.clone());
+        }
         if self.toast.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(TOAST_SECS)) {
             self.toast = None;
         }

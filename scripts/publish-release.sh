@@ -20,14 +20,23 @@ trap 'rm -rf "$WORK"' EXIT
 cp "$ZIP" "$WORK/Beamstream.zip"
 SHA=$(shasum -a 256 "$WORK/Beamstream.zip" | cut -d' ' -f1)
 
-git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null || git tag "v$VERSION"
+# An annotated tag records who tagged and when, unlike a lightweight one.
+git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null || git tag -a "v$VERSION" -m "Beamstream $VERSION"
 git push -q origin "v$VERSION"
 
 gh release create "upload-v$VERSION" "$WORK/Beamstream.zip" --repo "$REPO" --draft \
     --title "Upload for $VERSION" --notes "Temporary: the Publish release workflow replaces it."
+STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 gh workflow run publish-release.yml --repo "$REPO" -f version="$VERSION"
-sleep 5
-RUN=$(gh run list --repo "$REPO" --workflow publish-release.yml --limit 1 --json databaseId -q '.[0].databaseId')
+# The run started by this script, not whichever was last: it is the one created after it was asked for.
+RUN=""
+for _ in $(seq 1 30); do
+    RUN=$(gh run list --repo "$REPO" --workflow publish-release.yml --event workflow_dispatch --limit 5 \
+        --json databaseId,createdAt -q "[.[] | select(.createdAt >= \"$STARTED\")][0].databaseId // empty")
+    [ -n "$RUN" ] && break
+    sleep 2
+done
+[ -n "$RUN" ] || { echo "The Publish release run didn't start."; exit 1; }
 gh run watch "$RUN" --repo "$REPO" --exit-status
 
 # The cask names the version and the zip's checksum; commits use the project's author, not the local one.

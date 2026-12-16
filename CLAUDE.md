@@ -87,6 +87,14 @@ and actions, `runner.rs` runs commands (one at a time per extension, newest quer
 timeout, query passed as `"$@"`, never interpolated). `docs/extensions.md` is the public contract:
 keep it in step with `protocol.rs` and `manifest.rs`, and add a field rather than change one.
 
+## Changes, releases and the roadmap
+
+- A user-visible change gets a line in `CHANGELOG.md` under "Unreleased"; a release turns that into
+  its version. Versions only go up.
+- A new network connection, stored file or permission is added to the README's Network, Data or
+  Permissions section in the same change.
+- `docs/ROADMAP.md` lists what is planned; remove an item when it ships.
+
 ## Style
 
 - Comments explain why, in full sentences; doc comments on every public item and module.

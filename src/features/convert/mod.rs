@@ -84,6 +84,21 @@ pub fn convert(query: &str, rates: &Rates) -> Option<Conversion> {
     })
 }
 
+/// The currencies the European Central Bank publishes rates for.
+const CURRENCY_CODES: [&str; 31] = [
+    "EUR", "USD", "JPY", "BGN", "CZK", "DKK", "GBP", "HUF", "PLN", "RON", "SEK", "CHF", "ISK", "NOK", "TRY", "AUD",
+    "BRL", "CAD", "CNY", "HKD", "IDR", "ILS", "INR", "KRW", "MXN", "MYR", "NZD", "PHP", "SGD", "THB", "ZAR",
+];
+
+/// Whether `query` converts an amount of money, so exchange rates are worth fetching; it doesn't need
+/// the rates to tell.
+pub fn asks_for_currency(query: &str) -> bool {
+    let Some((_, rest)) = split_amount(query.trim()) else { return false };
+    let first = rest.split_whitespace().next().unwrap_or("").to_lowercase();
+    matches!(first.as_str(), "€" | "$" | "£" | "¥" | "euro" | "euros" | "dollar" | "dollars" | "yen")
+        || CURRENCY_CODES.iter().any(|c| c.eq_ignore_ascii_case(&first))
+}
+
 /// The leading number and what follows it. A currency sign may come first, as in "$20".
 fn split_amount(q: &str) -> Option<(f64, String)> {
     let sign = ["€", "$", "£", "¥"].into_iter().find(|s| q.starts_with(s));
@@ -148,6 +163,16 @@ mod tests {
 
     fn answer(q: &str) -> Option<String> {
         convert(q, &rates()).map(|c| format!("{} {}", c.answer, c.unit))
+    }
+
+    #[test]
+    fn tells_money_from_units_without_rates() {
+        for q in ["50 € to usd", "$20", "100 eur", "10 chf en eur", "3 euros", "1000 jpy"] {
+            assert!(asks_for_currency(q), "{q}");
+        }
+        for q in ["10 km to mi", "12*7", "eur", "100 °F en °C", "hello"] {
+            assert!(!asks_for_currency(q), "{q}");
+        }
     }
 
     #[test]

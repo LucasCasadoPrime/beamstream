@@ -18,11 +18,17 @@ impl App {
         llm::choose_model(&self.prefs.ai, &self.shared.ai_models.lock().unwrap())
     }
 
-    /// Checks in the background which models Ollama has.
-    pub(super) fn refresh_ai_models(&self) {
+    /// Checks in the background which models the providers offer; Claude and OpenAI only when they
+    /// weren't asked recently, unless `force`.
+    pub(super) fn refresh_ai_models_now(&self, force: bool) {
         if self.screenshot.is_none() {
-            runner::refresh_models(self.shared.clone(), self.ctx.clone(), self.prefs.ai.ollama_url.clone(), Duration::ZERO);
+            let (shared, ctx, url) = (self.shared.clone(), self.ctx.clone(), self.prefs.ai.ollama_url.clone());
+            runner::refresh_models(shared, ctx, url, Duration::ZERO, force);
         }
+    }
+
+    pub(super) fn refresh_ai_models(&self) {
+        self.refresh_ai_models_now(false);
     }
 
     /// Starts a new conversation with `question` and opens the AI view.
@@ -126,7 +132,7 @@ impl App {
             if opened {
                 self.say("Starting Ollama…");
                 let (shared, ctx, url) = (self.shared.clone(), self.ctx.clone(), self.prefs.ai.ollama_url.clone());
-                runner::refresh_models(shared, ctx, url, OLLAMA_START_WAIT);
+                runner::refresh_models(shared, ctx, url, OLLAMA_START_WAIT, false);
             } else {
                 self.open_url("https://ollama.com/download");
             }
@@ -166,7 +172,7 @@ impl App {
         #[cfg(not(target_os = "macos"))]
         let _ = (account, key);
         self.shared.ai_models.lock().unwrap().set(provider, Status::Unknown);
-        self.refresh_ai_models();
+        self.refresh_ai_models_now(true);
         true
     }
 

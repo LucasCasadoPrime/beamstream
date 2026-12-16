@@ -62,7 +62,7 @@ impl Command {
     pub fn subtitle(self) -> &'static str {
         match self {
             Command::ClipboardHistory => "Search what you copied",
-            Command::AiChat => "Ask a model that runs on your Mac",
+            Command::AiChat => "Ask Ollama, Claude or OpenAI",
             Command::ChangeCase => "Convert the selected text",
             Command::SearchFiles => "Find files and folders in your home",
             Command::Snippets => "Paste saved texts",

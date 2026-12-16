@@ -1,5 +1,7 @@
 # Beamstream
 
+[![CI](https://github.com/getbeamstream/beamstream/actions/workflows/ci.yml/badge.svg)](https://github.com/getbeamstream/beamstream/actions/workflows/ci.yml)
+
 A free, open source keyboard launcher for macOS, in the spirit of Raycast and Alfred, written in Rust
 with [egui](https://github.com/emilk/egui). It runs in the background, with no Dock icon, and opens
 with a global hotkey: apps, files, clipboard history, snippets, window layouts, a calculator,
@@ -99,7 +101,7 @@ scripts/install-extension.sh world-clock    # then type "time tok" in Beamstream
 - **Open Extensions Folder** in Beamstream shows where installed extensions live:
   `~/Library/Application Support/Beamstream/extensions/`.
 
-Extensions run with your permissions, like any script: read one before installing it.
+Extensions run with your permissions and Beamstream's (Accessibility included): read one before installing it.
 
 ## Build
 
@@ -115,8 +117,9 @@ scripts/bundle.sh --install
 open ~/Applications/Beamstream.app
 ```
 
-The bundle is signed with the first "Apple Development" identity in your keychain (or the one in
-`BEAMSTREAM_SIGN_IDENTITY`), so the Accessibility permission survives rebuilds. Without one it is
+The bundle is signed with the first "Developer ID Application" identity in your keychain, else the
+first "Apple Development" one (or the one in `BEAMSTREAM_SIGN_IDENTITY`), so the Accessibility
+permission survives rebuilds. Without one it is
 signed ad-hoc and the permission has to be granted again after each build.
 
 Requires macOS 13 or later and a recent stable Rust toolchain.
@@ -182,10 +185,10 @@ src/
 │   └── preferences/   launcher hotkey and launch at login
 ├── ui/            shared display pieces: theme, list widgets, header and footer
 ├── platform/      macOS glue: pasteboard, Accessibility, hotkeys, menu bar icon, login item, keychain, system actions, windows
-extensions/        community extensions, one folder each
-docs/              the extension format
 ├── storage.rs     JSON files in Application Support
 └── text.rs        search matching and one-line previews
+extensions/        community extensions, one folder each
+docs/              the extension format, the roadmap, images
 ```
 
 Views only read data and return the clicked row; they never change state or call the OS.
@@ -208,14 +211,46 @@ touching the saved history.
 ## Data
 
 The clipboard history, settings, preferences, snippets, app launch counts and exchange rates are stored as JSON in
-`~/Library/Application Support/Beamstream/`. AI conversations are kept in memory only. With Ollama they
+`~/Library/Application Support/Beamstream/`, readable by your user account like any of your files. The
+clipboard history is plain text: copies that apps mark as private or temporary (password managers do)
+are never recorded, and **Clipboard Settings** sets how long entries are kept. A history file that
+can't be read is kept aside as `history.json.broken-<date>` rather than overwritten. AI conversations
+are kept in memory only. With Ollama they
 stay on this Mac (`localhost:11434`); with a Claude or OpenAI model they are sent to Anthropic or OpenAI.
 API keys are kept in the keychain, never in a file.
 
+## Network
+
+Beamstream has no telemetry, no account and no update check. It connects only to:
+
+- **api.frankfurter.dev**, for the European Central Bank's exchange rates, when you type a currency
+  conversion and the saved rates are over 6 hours old. Nothing is fetched if you never convert money.
+- **Ollama at localhost:11434**, on your own Mac, to list its models and answer AI questions.
+- **api.anthropic.com** and **api.openai.com**, only if you saved an API key for them: to list their
+  models (at most every 15 minutes) and to answer the questions you send to their models.
+- **Extensions** you install, which are scripts and can connect wherever they are written to.
+
+Web searches and links open in your browser; Beamstream itself sends nothing for them.
+
+## Verify the download
+
+Releases are built from a tagged commit, signed with an Apple Developer ID and notarized by Apple.
+Each release's notes give the commit, the SHA-256 of `Beamstream.zip` and the team ID, **5VHUR4X2HV**.
+
+```sh
+shasum -a 256 ~/Downloads/Beamstream.zip                 # same as in the release notes
+spctl -a -vv /Applications/Beamstream.app                # source=Notarized Developer ID, (5VHUR4X2HV)
+codesign -dv /Applications/Beamstream.app 2>&1 | grep TeamIdentifier
+```
+
+Building from source (see [Build](#build)) gives the same code without the signature.
+
 ## Contributing
 
-Share an extension, fix a bug or add a feature: [CONTRIBUTING.md](CONTRIBUTING.md) explains how.
-[CLAUDE.md](CLAUDE.md) describes the code's rules for Claude Code and other contributors.
+Share an extension, fix a bug or add a feature: [CONTRIBUTING.md](CONTRIBUTING.md) explains how, and
+[docs/ROADMAP.md](docs/ROADMAP.md) lists what comes next. [CLAUDE.md](CLAUDE.md) describes the code's
+rules for Claude Code and other contributors. Changes are in [CHANGELOG.md](CHANGELOG.md); security
+reports go through [SECURITY.md](SECURITY.md).
 
 ## License
 

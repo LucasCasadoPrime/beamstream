@@ -39,7 +39,7 @@ Before opening a pull request:
 - `cargo build` shows no warnings and `cargo test` passes;
 - new logic comes with tests, in the same file as the code;
 - the feature looks right in a screenshot (`--view` takes root, clipboard, cases, settings,
-  preferences, files, snippets, emoji, processes or `extension:<folder>`);
+  preferences, files, snippets, emoji, processes, ai, `extension:<folder>` or `welcome:<1-3>`);
 - the README lists any new feature, permission or file.
 
 ### How the code is organized
