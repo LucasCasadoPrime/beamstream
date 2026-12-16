@@ -1,6 +1,6 @@
 [package]
 name = "beamstream"
-version = "0.1.0"
+version = "0.1.1"
 license = "MIT"
 description = "A free, open source keyboard launcher for macOS: apps, files, clipboard history, snippets, windows, conversions, emoji, AI and script extensions."
 edition = "2021"

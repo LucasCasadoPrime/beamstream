@@ -3,7 +3,7 @@
 Versions follow [semantic versioning](https://semver.org); while below 1.0, a minor version may change
 behavior. Releases: https://github.com/getbeamstream/beamstream/releases
 
-## Unreleased
+## 0.1.1 — 2026-12-16
 
 ### Fixed
 - ↩ and ⌘↩ act on the rows on screen. Before, a list that changed in the background (processes
