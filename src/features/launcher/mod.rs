@@ -216,8 +216,10 @@ pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<Root
     if sources.has_selection && sources.ai_model.is_some() && !q.is_empty() {
         items.extend(ai::root_tasks(q).into_iter().map(RootItem::AiTask));
     }
+    // Not for what already has its answer (arithmetic, a conversion) or its own search (":" emoji).
     let lone_keyword = matches!(q.to_lowercase().as_str(), "ai" | "ia");
-    if sources.ai_model.is_some() && !q.is_empty() && keyword_question.is_none() && !lone_keyword {
+    let answered = q.starts_with(':') || items.iter().any(|i| matches!(i, RootItem::Calc | RootItem::Convert(_)));
+    if sources.ai_model.is_some() && !q.is_empty() && keyword_question.is_none() && !lone_keyword && !answered {
         items.push(RootItem::Ask(q.to_string()));
     }
     if keyword_search.is_none() {
@@ -305,7 +307,11 @@ mod tests {
         assert_eq!(ai_search("ai why is the sky blue", false)[0], RootItem::Ask("why is the sky blue".into()));
         assert!(ai_search("traduire", true).contains(&RootItem::AiTask(Task::Translate)));
         assert!(!ai_search("traduire", false).contains(&RootItem::AiTask(Task::Translate)));
-        assert!(!ai_search("ai", false).iter().any(|i| matches!(i, RootItem::Ask(_))));
+        let asks = |query: &str| ai_search(query, false).iter().any(|i| matches!(i, RootItem::Ask(_)));
+        assert!(!asks("ai"));
+        assert!(!asks("12*7"));
+        assert!(!asks("10 km to mi"));
+        assert!(!asks(":fire"));
     }
 
     #[test]

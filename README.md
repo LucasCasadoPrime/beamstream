@@ -8,7 +8,7 @@ conversions, emoji, AI and more, all from one search field.
 **[Website](https://getbeamstream.github.io)** · **[Download the latest release](https://github.com/getbeamstream/beamstream/releases/latest)**
 (signed and notarized, Apple Silicon and Intel, macOS 13 or later).
 
-![The Beamstream search window listing its commands](docs/images/commands.png)
+![Beamstream converting currencies, finding emoji, asking AI, then showing the clipboard history and an extension](docs/images/demo.gif)
 
 | | |
 |---|---|
