@@ -1,6 +1,6 @@
 //! Extension Store actions: reading the catalog, installing, updating and uninstalling.
 
-use super::{App, Drawn, View};
+use super::{App, Confirm, Drawn, View};
 use crate::features::extensions;
 use crate::features::store::{self, install, Row, State};
 
@@ -35,13 +35,20 @@ impl App {
         install::start(self.shared.clone(), self.ctx.clone(), row.listing.clone(), root);
     }
 
-    /// ⌃X moves the selected extension's folder to the Trash, from where it can be put back.
-    pub(super) fn uninstall_selected(&mut self) {
+    /// ⌃X asks before uninstalling the selected extension; ↩ then confirms.
+    pub(super) fn confirm_uninstall(&mut self) {
         let Some(row) = self.shown_store().get(self.list.selected).cloned() else { return };
-        if row.state != State::Installed || self.screenshot.is_some() {
+        if row.state == State::Installed {
+            self.confirm = Some(Confirm::Uninstall { id: row.listing.id, name: row.listing.name });
+        }
+    }
+
+    /// Moves an installed extension's folder to the Trash, from where it can be put back.
+    pub(super) fn uninstall(&mut self, id: &str) {
+        if self.screenshot.is_some() {
             return;
         }
-        let Some(ext) = self.extensions.iter().find(|e| e.id == row.listing.id).cloned() else { return };
+        let Some(ext) = self.extensions.iter().find(|e| e.id == id).cloned() else { return };
         #[cfg(target_os = "macos")]
         match crate::platform::apps::move_to_trash(&ext.dir) {
             Ok(()) => self.say(format!("Moved {} to the Trash", ext.manifest.name)),

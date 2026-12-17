@@ -86,10 +86,12 @@ enum Drawn {
 }
 
 /// An action waiting for ↩ to confirm it, or esc to cancel.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 enum Confirm {
     DeleteAll,
     EmptyTrash,
+    /// Moving this installed extension to the Trash: its folder name and its name.
+    Uninstall { id: String, name: String },
 }
 
 impl View {
@@ -464,6 +466,7 @@ impl App {
                     self.say("Clipboard history cleared (pinned entries kept)");
                 }
                 Confirm::EmptyTrash => self.run_system(Action::EmptyTrash),
+                Confirm::Uninstall { id, .. } => self.uninstall(&id),
             }
             return;
         }
@@ -647,7 +650,7 @@ impl App {
             }
         }
         if self.view == View::Store && k.delete {
-            self.uninstall_selected();
+            self.confirm_uninstall();
         }
     }
 
@@ -795,7 +798,10 @@ impl App {
         if self.recording_hotkey {
             return Status::Alert("Type the new shortcut, esc to cancel".into());
         }
-        match self.confirm {
+        match &self.confirm {
+            Some(Confirm::Uninstall { name, .. }) => {
+                return Status::Alert(format!("Move {name} to the Trash? ↩ to confirm, esc to cancel"))
+            }
             Some(Confirm::DeleteAll) => {
                 return Status::Alert("Delete all unpinned entries? ↩ to confirm, esc to cancel".into())
             }
@@ -841,7 +847,8 @@ impl App {
                 None => "Extension".to_string(),
             },
             View::Store => {
-                let installed = self.store_items().iter().filter(|r| r.state != catalog::State::Available).count();
+                let store = self.shared.store.lock().unwrap();
+                let installed = store.listings.iter().filter(|l| self.extensions.iter().any(|e| e.id == l.id)).count();
                 format!("Extension Store  ·  {installed} installed")
             }
             View::Welcome => format!("Welcome  ·  {} of {}", self.welcome_step + 1, tour::STEPS.len()),
