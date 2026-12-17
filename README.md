@@ -92,12 +92,13 @@ An extension is a folder with an `extension.json` and a command in any language 
 Node, Swift…). Beamstream runs the command with what you type and shows the results it prints as
 JSON; ↩ and ⌘↩ open, copy, paste or run what the extension says.
 
-```sh
-scripts/install-extension.sh world-clock    # then type "time tok" in Beamstream
-```
+**Extension Store**: type `store` in Beamstream to browse the extensions listed in
+[getbeamstream/extensions](https://github.com/getbeamstream/extensions). ↩ installs one (↩ again
+updates it), ⌃X moves it to the Trash, ⌘↩ shows its code on GitHub. Every extension there is
+reviewed before it is listed; to add yours, open a pull request on that repository.
 
 - [docs/extensions.md](docs/extensions.md): how to write one, in a few minutes.
-- [extensions/](extensions): the extensions shared so far (World Clock, UUID Generator, Hello World).
+- [extensions/](extensions): the examples (World Clock, UUID Generator, Hello World), also in the store.
 - **Open Extensions Folder** in Beamstream shows where installed extensions live:
   `~/Library/Application Support/Beamstream/extensions/`.
 
@@ -177,6 +178,7 @@ src/
 │   ├── emoji/         emoji and symbol search
 │   ├── processes/     running apps and processes
 │   ├── extensions/    extension.json, the result protocol and the command runner
+│   ├── store/         the Extension Store: catalog from GitHub, installing and updating
 │   ├── ai/            conversations, actions on the selection, providers (Ollama, Claude, OpenAI)
 │   ├── welcome/       the first-launch tour
 │   ├── clipboard/     history, settings, JSON store, pasteboard watcher
@@ -193,7 +195,7 @@ docs/              the extension format, the roadmap, images
 
 Views only read data and return the clicked row; they never change state or call the OS.
 `cargo run -- --screenshot out.png --view clipboard --query text` renders a view to a PNG (root,
-clipboard, cases, settings, preferences, files, snippets, emoji, processes, ai, `extension:<folder>`, `welcome:<1-3>`), with the search field filled in, using sample content and without
+clipboard, cases, settings, preferences, files, snippets, emoji, processes, ai, store, `extension:<folder>`, `welcome:<1-3>`), with the search field filled in, using sample content and without
 touching the saved history.
 
 ## Permissions
@@ -228,6 +230,8 @@ Beamstream has no telemetry, no account and no update check. It connects only to
 - **Ollama at localhost:11434**, on your own Mac, to list its models and answer AI questions.
 - **api.anthropic.com** and **api.openai.com**, only if you saved an API key for them: to list their
   models (at most every 15 minutes) and to answer the questions you send to their models.
+- **raw.githubusercontent.com**, for the Extension Store's catalog, when you open the store (at most
+  every 10 minutes), and **codeload.github.com** to download an extension when you install or update it.
 - **Extensions** you install, which are scripts and can connect wherever they are written to.
 
 Web searches and links open in your browser; Beamstream itself sends nothing for them.

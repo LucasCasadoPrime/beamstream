@@ -4,8 +4,8 @@
 use super::{Command, RootItem};
 use crate::features::apps::icons::Icons;
 use crate::features::{
-    ai, apps, calculator, change_case, convert, emoji, extensions, files, preferences, processes, snippets, system, web,
-    windows,
+    ai, apps, calculator, change_case, convert, emoji, extensions, files, preferences, processes, snippets, store, system,
+    web, windows,
 };
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::{ACCENT, GRAY_ICON};
@@ -23,6 +23,7 @@ fn icon(c: Command) -> Icon {
         Command::Snippets => snippets::view::ICON,
         Command::Emoji => emoji::view::ICON,
         Command::Processes => processes::view::ICON,
+        Command::ExtensionStore => store::view::ICON,
         Command::ExtensionsFolder => extensions::view::FOLDER_ICON,
         Command::Welcome => Icon::Glyph(ACCENT, "B"),
         Command::ClipboardSettings => Icon::Glyph(GRAY_ICON, "S"),

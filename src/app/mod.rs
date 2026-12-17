@@ -11,6 +11,7 @@ mod prompt;
 mod screenshot;
 pub mod shared;
 mod snippets;
+mod store;
 mod welcome;
 
 pub use screenshot::Request as ScreenshotRequest;
@@ -28,6 +29,7 @@ use crate::features::launcher::{self, Command, RootItem, Sources};
 use crate::features::preferences::{self as prefs, choices, LaunchAtLogin, Preferences};
 use crate::features::processes::{self, Process};
 use crate::features::snippets::Snippets;
+use crate::features::store::{self as catalog, Row as Listed};
 use crate::features::system::Action;
 use crate::features::welcome as tour;
 use crate::features::windows;
@@ -60,6 +62,8 @@ enum View {
     Processes,
     /// The results of `App::active_extension`.
     Extension,
+    /// The Extension Store's catalog.
+    Store,
     /// The welcome tour, at `App::welcome_step`.
     Welcome,
     /// The AI conversation in `Shared::ai`; the search field takes the next question.
@@ -78,6 +82,7 @@ enum Drawn {
     Files(Vec<File>),
     Processes(Vec<Process>),
     Extension(Vec<ext::Item>),
+    Store(Vec<Listed>),
 }
 
 /// An action waiting for ↩ to confirm it, or esc to cancel.
@@ -100,6 +105,7 @@ impl View {
             "emoji" => View::Emoji,
             "processes" => View::Processes,
             "ai" => View::Ai,
+            "store" => View::Store,
             _ => View::Root,
         }
     }
@@ -116,6 +122,7 @@ impl View {
             View::Emoji => emoji::view::HINT,
             View::Processes => processes::view::HINT,
             View::Extension => "Search...",
+            View::Store => catalog::view::HINT,
             View::Welcome => "",
             View::Ai => llm::view::HINT,
         }
@@ -222,6 +229,7 @@ impl App {
                     app.welcome_step = step;
                 }
                 app.refresh_launch_at_login();
+                *app.shared.store.lock().unwrap() = catalog::Store::sample();
                 app.screenshot = Some(screenshot::Run::new(request.path));
                 app.load_extensions();
                 // "--view extension:<folder>" shows that extension's results.
@@ -404,6 +412,7 @@ impl App {
             View::Emoji => self.emoji_items().len(),
             View::Processes => self.shown_processes().len(),
             View::Extension => self.shown_extension().len(),
+            View::Store => self.shown_store().len(),
             View::Welcome | View::Ai => 0,
         }
     }
@@ -418,6 +427,7 @@ impl App {
             Command::SearchFiles => self.go(View::Files),
             Command::Snippets => self.go(View::Snippets),
             Command::Emoji => self.go(View::Emoji),
+            Command::ExtensionStore => self.open_store(),
             Command::ExtensionsFolder => self.open_extensions_folder(),
             Command::Welcome => self.show_welcome(),
             Command::Processes => {
@@ -524,6 +534,11 @@ impl App {
                 }
             }
             View::Welcome | View::Ai => {}
+            View::Store => {
+                if let Some(row) = self.shown_store().get(index).cloned() {
+                    self.use_listing(&row, alternate);
+                }
+            }
             View::Extension => {
                 let item = self.shown_extension().get(index).cloned();
                 if let (Some(e), Some(item)) = (self.active_extension.clone(), item) {
@@ -630,6 +645,9 @@ impl App {
             } else if k.delete {
                 self.delete_snippet();
             }
+        }
+        if self.view == View::Store && k.delete {
+            self.uninstall_selected();
         }
     }
 
@@ -749,6 +767,17 @@ impl App {
                 llm::view::draw(&mut body_ui, &conversation, &models, model.as_ref());
                 None
             }
+            View::Store => {
+                let items = self.store_items();
+                self.drawn = Drawn::Store(items.clone());
+                let store = self.shared.store.lock().unwrap();
+                let status = catalog::view::Status {
+                    loading: store.loading,
+                    error: store.error.as_deref(),
+                    searching: !self.query.trim().is_empty(),
+                };
+                catalog::view::draw(&mut body_ui, &mut self.list, &items, &status, &mut self.icons)
+            }
             // Drawn above, in place of the header and the list.
             View::Welcome => None,
         };
@@ -811,6 +840,10 @@ impl App {
                 Some(e) => format!("{}  ·  Extension", e.manifest.name),
                 None => "Extension".to_string(),
             },
+            View::Store => {
+                let installed = self.store_items().iter().filter(|r| r.state != catalog::State::Available).count();
+                format!("Extension Store  ·  {installed} installed")
+            }
             View::Welcome => format!("Welcome  ·  {} of {}", self.welcome_step + 1, tour::STEPS.len()),
             View::Ai => {
                 let c = self.shared.ai.lock().unwrap();
@@ -851,6 +884,7 @@ impl App {
             View::Emoji => emoji::view::shortcuts(target),
             View::Processes => processes::view::shortcuts(!self.shown_processes().is_empty()),
             View::Extension => ext::view::item_shortcuts(self.shown_extension().get(self.list.selected)),
+            View::Store => catalog::view::shortcuts(self.shown_store().get(self.list.selected)),
             View::Welcome => tour::view::shortcuts(self.welcome_step, self.recording_hotkey),
             View::Ai => {
                 let models = self.shared.ai_models.lock().unwrap().clone();
@@ -886,6 +920,7 @@ impl eframe::App for App {
             ctx.request_repaint_after(processes::REFRESH_EVERY);
         }
         self.run_visible_extension();
+        self.load_installed_extensions();
         // Exchange rates are fetched only for someone converting money.
         if self.view == View::Root && self.screenshot.is_none() && convert::asks_for_currency(&self.query) {
             convert::rates::refresh(self.shared.clone(), ctx.clone());

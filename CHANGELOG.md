@@ -5,6 +5,11 @@ behavior. Releases: https://github.com/getbeamstream/beamstream/releases
 
 ## Unreleased
 
+### Added
+- Extension Store: type `store` to browse the extensions listed in github.com/getbeamstream/extensions,
+  install or update one with ↩, move it to the Trash with ⌃X. The catalog is reviewed through pull
+  requests, and each listing can pin the commit that was reviewed.
+
 ### Security
 - tray-icon 0.28, which drops a vulnerable glib (only ever built on Linux, never in the macOS app).
 

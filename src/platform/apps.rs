@@ -5,7 +5,7 @@ use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, AllocAnyThread};
 use objc2_app_kit::{NSBitmapImageRep, NSDeviceRGBColorSpace, NSGraphicsContext, NSWorkspace};
-use objc2_foundation::{NSFileManager, NSPoint, NSRect, NSSize, NSString};
+use objc2_foundation::{NSFileManager, NSPoint, NSRect, NSSize, NSString, NSURL};
 use std::path::Path;
 
 /// Font size relative to the image, leaving room for the emoji's own margins.
@@ -90,6 +90,12 @@ fn draw_rgba(size: usize, draw: impl FnOnce() -> Option<()>) -> Option<Vec<u8>> 
 
 pub fn open(path: &Path) {
     let _ = std::process::Command::new("open").arg(path).spawn();
+}
+
+/// Moves a file or folder to the Trash, as Finder would.
+pub fn move_to_trash(path: &Path) -> Result<(), String> {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, None).map_err(|e| e.localizedDescription().to_string())
 }
 
 /// Shows the file selected in a Finder window.

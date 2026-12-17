@@ -122,6 +122,12 @@ fi
 
 ## Sharing an extension
 
-Add your folder to [`extensions/`](../extensions) and open a pull request; see
-[CONTRIBUTING.md](../CONTRIBUTING.md). Each extension there needs a short `README.md` saying what
-it does and what it needs installed (`gh`, `python3`…).
+Put your extension in a public GitHub repository, with a short `README.md` saying what it does and
+what it needs installed (`gh`, `python3`…), then open a pull request on
+[getbeamstream/extensions](https://github.com/getbeamstream/extensions) adding it to `index.json`.
+Once it is reviewed and merged, it shows up in everyone's Extension Store (`store` in Beamstream),
+which installs it in one key. That repository's README lists the fields; `ref` pins the commit that
+was reviewed, so an update is a pull request changing it.
+
+An extension can also live in this repository's [`extensions/`](../extensions) folder as an example;
+see [CONTRIBUTING.md](../CONTRIBUTING.md).
