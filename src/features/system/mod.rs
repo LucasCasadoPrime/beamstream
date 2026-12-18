@@ -1,5 +1,7 @@
-//! System commands: lock the screen, sleep, empty the Trash, dark mode, mute, eject disks.
+//! System commands: lock the screen, sleep, empty the Trash, dark mode, mute, eject disks, turn the
+//! keyboard off for cleaning, keep the Mac awake.
 
+pub mod durations;
 pub mod view;
 
 use crate::text::matches;
@@ -12,10 +14,20 @@ pub enum Action {
     ToggleDarkMode,
     ToggleMute,
     EjectDisks,
+    DisableKeyboard,
+    KeepAwake,
 }
 
-pub const ACTIONS: [Action; 6] =
-    [Action::LockScreen, Action::Sleep, Action::EmptyTrash, Action::ToggleDarkMode, Action::ToggleMute, Action::EjectDisks];
+pub const ACTIONS: [Action; 8] = [
+    Action::LockScreen,
+    Action::Sleep,
+    Action::EmptyTrash,
+    Action::ToggleDarkMode,
+    Action::ToggleMute,
+    Action::EjectDisks,
+    Action::DisableKeyboard,
+    Action::KeepAwake,
+];
 
 impl Action {
     pub fn title(self) -> &'static str {
@@ -26,6 +38,8 @@ impl Action {
             Action::ToggleDarkMode => "Toggle Dark Mode",
             Action::ToggleMute => "Toggle Mute",
             Action::EjectDisks => "Eject All Disks",
+            Action::DisableKeyboard => "Disable Keyboard",
+            Action::KeepAwake => "Keep Awake",
         }
     }
 
@@ -37,6 +51,8 @@ impl Action {
             Action::ToggleDarkMode => "Switch between light and dark appearance",
             Action::ToggleMute => "Turn the sound off or back on",
             Action::EjectDisks => "External drives and disk images",
+            Action::DisableKeyboard => "Turn the keyboard off while you clean it",
+            Action::KeepAwake => "Stop the Mac from going to sleep",
         }
     }
 
@@ -49,12 +65,19 @@ impl Action {
             Action::ToggleDarkMode => "dark light mode appearance theme sombre clair",
             Action::ToggleMute => "mute unmute sound volume son muet couper",
             Action::EjectDisks => "eject disks drives unmount ejecter disques",
+            Action::DisableKeyboard => "disable keyboard clean cleaning keys clavier nettoyer nettoyage desactiver",
+            Action::KeepAwake => "keep awake caffeinate prevent sleep stay on reveille veille empecher",
         }
     }
 
     /// Asks before running, since it cannot be undone.
     pub fn needs_confirmation(self) -> bool {
         self == Action::EmptyTrash
+    }
+
+    /// Opens a list of durations to choose from instead of running at once.
+    pub fn opens_durations(self) -> bool {
+        matches!(self, Action::DisableKeyboard | Action::KeepAwake)
     }
 
     /// Keeps the window open to show how it went; the others hide it first.
@@ -86,5 +109,12 @@ mod tests {
         assert_eq!(search("corbeille"), [Action::EmptyTrash]);
         assert_eq!(search("sombre"), [Action::ToggleDarkMode]);
         assert_eq!(search("eject"), [Action::EjectDisks]);
+    }
+
+    #[test]
+    fn finds_keyboard_and_awake() {
+        assert_eq!(search("nettoyer"), [Action::DisableKeyboard]);
+        assert_eq!(search("caffeinate"), [Action::KeepAwake]);
+        assert!(Action::KeepAwake.opens_durations() && !Action::Sleep.opens_durations());
     }
 }

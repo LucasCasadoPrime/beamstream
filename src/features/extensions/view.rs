@@ -12,7 +12,7 @@ const DEFAULT_ICON: &str = "🧩";
 pub const FOLDER_ICON: Icon = Icon::Glyph(Color32::from_rgb(150, 100, 230), "+");
 
 /// An emoji or short text, drawn by the system; a blank tile while it renders.
-fn icon(ui: &egui::Ui, icons: &mut Icons, text: Option<&str>) -> Icon {
+pub fn icon(ui: &egui::Ui, icons: &mut Icons, text: Option<&str>) -> Icon {
     let text = text.filter(|t| !t.trim().is_empty()).unwrap_or(DEFAULT_ICON);
     icons.get_text(ui.ctx(), text).map(Icon::Image).unwrap_or(Icon::Glyph(Color32::TRANSPARENT, ""))
 }

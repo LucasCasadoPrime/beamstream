@@ -47,9 +47,9 @@ before starting.
   environment (certificate and notarytool key as secrets), with `actions/attest-build-provenance`,
   so a release no longer depends on one Mac and can be traced to its commit by anyone.
 - **Immutable releases** and signed tags.
-- **Extensions you can share.** Optional `version` and `protocol` fields in extension.json, installing
-  an extension from a URL without cloning the repository, updates, and a confirmation the first time
-  an unknown extension runs.
+- **Extensions you can share.** Optional `version` and `protocol` fields in extension.json, so the
+  Extension Store can say when an installed extension has an update and which Beamstream it needs,
+  and a confirmation the first time an extension that is not from the store runs.
 - **Contributors.** Issue and pull request templates (asking for the macOS and Beamstream versions),
   Discussions, a code of conduct, and a few `good first issue`s.
 - **Measured numbers in the README**: memory and CPU when idle, time to open.

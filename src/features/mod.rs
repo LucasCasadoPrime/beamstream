@@ -14,6 +14,7 @@ pub mod launcher;
 pub mod preferences;
 pub mod processes;
 pub mod snippets;
+pub mod store;
 pub mod system;
 pub mod web;
 pub mod welcome;

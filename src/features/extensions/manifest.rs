@@ -48,7 +48,8 @@ pub fn load_all(root: &Path) -> (Vec<Extension>, Vec<String>) {
     (found, problems)
 }
 
-fn load(dir: &Path) -> Result<Manifest, String> {
+/// The extension.json in `dir`, checked.
+pub fn load(dir: &Path) -> Result<Manifest, String> {
     let text = std::fs::read_to_string(dir.join(MANIFEST)).map_err(|_| format!("no {MANIFEST}"))?;
     let manifest: Manifest = serde_json::from_str(&text).map_err(|e| format!("{MANIFEST}: {e}"))?;
     if manifest.name.trim().is_empty() || manifest.command.trim().is_empty() {

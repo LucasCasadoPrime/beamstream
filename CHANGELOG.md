@@ -3,7 +3,16 @@
 Versions follow [semantic versioning](https://semver.org); while below 1.0, a minor version may change
 behavior. Releases: https://github.com/getbeamstream/beamstream/releases
 
-## Unreleased
+## 0.1.2 — 2026-12-18
+
+### Added
+- Extension Store: type `store` to browse the extensions listed in github.com/getbeamstream/extensions,
+  install or update one with ↩, move it to the Trash with ⌃X. The catalog is reviewed through pull
+  requests, and each listing can pin the commit that was reviewed.
+- Disable Keyboard: turns the keyboard off for 30 seconds to 5 minutes while you clean it, with a
+  countdown and a Turn Back On button in the window and the menu bar menu. It comes back on by itself.
+- Keep Awake: keeps the Mac awake for 30 minutes to 4 hours or until stopped (`caffeinate`), with a
+  Stop Keeping Awake row and menu bar item while it runs.
 
 ### Security
 - tray-icon 0.28, which drops a vulnerable glib (only ever built on Linux, never in the macOS app).

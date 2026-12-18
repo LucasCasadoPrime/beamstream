@@ -238,6 +238,8 @@ mod mac {
                         n => format!("Ejected {n} disks"),
                     })
                 }),
+                // These open a list of durations first and are started from there.
+                Action::DisableKeyboard | Action::KeepAwake => Ok(None),
             };
             if action == Action::LockScreen && outcome.is_ok() {
                 system::lock_screen();

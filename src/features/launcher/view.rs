@@ -4,8 +4,8 @@
 use super::{Command, RootItem};
 use crate::features::apps::icons::Icons;
 use crate::features::{
-    ai, apps, calculator, change_case, convert, emoji, extensions, files, preferences, processes, snippets, system, web,
-    windows,
+    ai, apps, calculator, change_case, convert, emoji, extensions, files, preferences, processes, snippets, store, system,
+    web, windows,
 };
 use crate::ui::chrome::Shortcut;
 use crate::ui::theme::{ACCENT, GRAY_ICON};
@@ -23,6 +23,7 @@ fn icon(c: Command) -> Icon {
         Command::Snippets => snippets::view::ICON,
         Command::Emoji => emoji::view::ICON,
         Command::Processes => processes::view::ICON,
+        Command::ExtensionStore => store::view::ICON,
         Command::ExtensionsFolder => extensions::view::FOLDER_ICON,
         Command::Welcome => Icon::Glyph(ACCENT, "B"),
         Command::ClipboardSettings => Icon::Glyph(GRAY_ICON, "S"),
@@ -69,7 +70,7 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
                 RootItem::App(_) => "Applications",
                 RootItem::Command(_) if expression.is_empty() => "Commands",
                 RootItem::Command(_) => "Results",
-                RootItem::System(_) => "System",
+                RootItem::System(_) | RootItem::StopAwake(_) => "System",
                 RootItem::Window(_) => "Windows",
                 RootItem::Extension(_) => "Extensions",
                 RootItem::Snippet(_) => "Snippets",
@@ -95,6 +96,7 @@ pub fn draw(ui: &mut egui::Ui, list: &mut ListState, items: &[RootItem], cx: &Co
                 }
                 RootItem::Command(c) => widgets::row(ui, list, i, icon(*c), c.title(), c.subtitle(), "Command"),
                 RootItem::System(a) => system::view::row(ui, list, i, *a),
+                RootItem::StopAwake(until) => system::view::stop_awake_row(ui, list, i, until),
                 RootItem::Window(a) => windows::view::row(ui, list, i, *a, cx.window_shortcuts),
                 RootItem::Extension(ext) => extensions::view::extension_row(ui, list, i, ext, icons),
                 RootItem::Snippet(s) => snippets::view::root_row(ui, list, i, s),
@@ -124,6 +126,7 @@ pub fn shortcuts(item: Option<&RootItem>, target: &str) -> Vec<Shortcut> {
         Some(RootItem::Calc | RootItem::Convert(_)) => calculator::view::shortcuts(target),
         Some(RootItem::App(_)) => apps::view::shortcuts(),
         Some(RootItem::System(a)) => system::view::shortcuts(*a),
+        Some(RootItem::StopAwake(_)) => vec![(system::view::STOP_AWAKE.into(), "↩")],
         Some(RootItem::File(f)) => files::view::shortcuts(Some(f)),
         Some(RootItem::Case(_)) => change_case::view::root_shortcuts(),
         Some(RootItem::Command(_)) => vec![("Open Command".into(), "↩")],

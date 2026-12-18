@@ -11,6 +11,8 @@ mod prompt;
 mod screenshot;
 pub mod shared;
 mod snippets;
+mod stay_on;
+mod store;
 mod welcome;
 
 pub use screenshot::Request as ScreenshotRequest;
@@ -28,7 +30,8 @@ use crate::features::launcher::{self, Command, RootItem, Sources};
 use crate::features::preferences::{self as prefs, choices, LaunchAtLogin, Preferences};
 use crate::features::processes::{self, Process};
 use crate::features::snippets::Snippets;
-use crate::features::system::Action;
+use crate::features::store::{self as catalog, Row as Listed};
+use crate::features::system::{self, durations, Action};
 use crate::features::welcome as tour;
 use crate::features::windows;
 use crate::ui::chrome::{self, Shortcut, Status};
@@ -60,10 +63,16 @@ enum View {
     Processes,
     /// The results of `App::active_extension`.
     Extension,
+    /// The Extension Store's catalog.
+    Store,
     /// The welcome tour, at `App::welcome_step`.
     Welcome,
     /// The AI conversation in `Shared::ai`; the search field takes the next question.
     Ai,
+    /// How long Disable Keyboard or Keep Awake should last.
+    Durations(Action),
+    /// The keyboard is off: time left and a button to turn it back on.
+    KeyboardOff,
 }
 
 /// The rows drawn in the last frame. Keys act on them, so ↩ runs what was on screen even when
@@ -78,13 +87,16 @@ enum Drawn {
     Files(Vec<File>),
     Processes(Vec<Process>),
     Extension(Vec<ext::Item>),
+    Store(Vec<Listed>),
 }
 
 /// An action waiting for ↩ to confirm it, or esc to cancel.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 enum Confirm {
     DeleteAll,
     EmptyTrash,
+    /// Moving this installed extension to the Trash: its folder name and its name.
+    Uninstall { id: String, name: String },
 }
 
 impl View {
@@ -100,6 +112,10 @@ impl View {
             "emoji" => View::Emoji,
             "processes" => View::Processes,
             "ai" => View::Ai,
+            "store" => View::Store,
+            "keyboard" => View::Durations(Action::DisableKeyboard),
+            "awake" => View::Durations(Action::KeepAwake),
+            "keyboard-off" => View::KeyboardOff,
             _ => View::Root,
         }
     }
@@ -116,8 +132,11 @@ impl View {
             View::Emoji => emoji::view::HINT,
             View::Processes => processes::view::HINT,
             View::Extension => "Search...",
+            View::Store => catalog::view::HINT,
             View::Welcome => "",
             View::Ai => llm::view::HINT,
+            View::Durations(_) => "Choose how long...",
+            View::KeyboardOff => "",
         }
     }
 }
@@ -160,6 +179,8 @@ pub struct App {
     ctx: egui::Context,
     #[cfg(target_os = "macos")]
     tray: Option<crate::platform::tray::Tray>,
+    /// What the menu bar shows for the keyboard and Keep Awake, so it is only updated on a change.
+    tray_texts: (Option<String>, Option<String>),
 }
 
 impl App {
@@ -198,6 +219,7 @@ impl App {
             ctx: cc.egui_ctx.clone(),
             #[cfg(target_os = "macos")]
             tray: None,
+            tray_texts: (None, None),
         };
 
         apps::index::refresh(app.shared.clone(), cc.egui_ctx.clone());
@@ -222,6 +244,7 @@ impl App {
                     app.welcome_step = step;
                 }
                 app.refresh_launch_at_login();
+                *app.shared.store.lock().unwrap() = catalog::Store::sample();
                 app.screenshot = Some(screenshot::Run::new(request.path));
                 app.load_extensions();
                 // "--view extension:<folder>" shows that extension's results.
@@ -273,10 +296,23 @@ impl App {
         #[cfg(target_os = "macos")]
         {
             let (shared, c) = (self.shared.clone(), ctx.clone());
-            self.tray = crate::platform::tray::make(&self.prefs.hotkey.label(), move || {
-                let (shared, ctx) = (shared.clone(), c.clone());
-                crate::platform::on_main(move |mtm| shared.open(&ctx, mtm, None, None));
-            });
+            let (keyboard_shared, keyboard_ctx) = (self.shared.clone(), ctx.clone());
+            let (awake_shared, awake_ctx) = (self.shared.clone(), ctx.clone());
+            self.tray = crate::platform::tray::make(
+                &self.prefs.hotkey.label(),
+                move || {
+                    let (shared, ctx) = (shared.clone(), c.clone());
+                    crate::platform::on_main(move |mtm| shared.open(&ctx, mtm, None, None));
+                },
+                move || {
+                    keyboard_shared.turn_keyboard_back_on();
+                    keyboard_ctx.request_repaint();
+                },
+                move || {
+                    awake_shared.stop_awake();
+                    awake_ctx.request_repaint();
+                },
+            );
         }
         self.apply_hotkeys();
     }
@@ -335,6 +371,7 @@ impl App {
         #[cfg(not(target_os = "macos"))]
         let ask_accessibility = false;
         let ai_model = self.ai_model();
+        let awake = self.shared.awake_until().map(durations::awake_subtitle);
         let sources = Sources {
             apps: &self.shared.apps.lock().unwrap(),
             files: &mut self.shared.files.lock().unwrap(),
@@ -346,6 +383,7 @@ impl App {
             extension_results: &self.shared.extension_results.lock().unwrap(),
             ai_model: ai_model.as_ref().map(|m| m.name.as_str()),
             has_selection: self.selection.as_ref().is_some_and(|s| !s.trim().is_empty()),
+            awake: awake.as_deref(),
         };
         launcher::items(&self.query, ask_accessibility, sources)
     }
@@ -404,7 +442,9 @@ impl App {
             View::Emoji => self.emoji_items().len(),
             View::Processes => self.shown_processes().len(),
             View::Extension => self.shown_extension().len(),
-            View::Welcome | View::Ai => 0,
+            View::Store => self.shown_store().len(),
+            View::Durations(a) => durations::choices(a).len(),
+            View::Welcome | View::Ai | View::KeyboardOff => 0,
         }
     }
 
@@ -418,6 +458,7 @@ impl App {
             Command::SearchFiles => self.go(View::Files),
             Command::Snippets => self.go(View::Snippets),
             Command::Emoji => self.go(View::Emoji),
+            Command::ExtensionStore => self.open_store(),
             Command::ExtensionsFolder => self.open_extensions_folder(),
             Command::Welcome => self.show_welcome(),
             Command::Processes => {
@@ -454,6 +495,7 @@ impl App {
                     self.say("Clipboard history cleared (pinned entries kept)");
                 }
                 Confirm::EmptyTrash => self.run_system(Action::EmptyTrash),
+                Confirm::Uninstall { id, .. } => self.uninstall(&id),
             }
             return;
         }
@@ -477,6 +519,8 @@ impl App {
                 Some(RootItem::Ask(question)) => self.ask_ai(&question),
                 Some(RootItem::AiTask(task)) => self.run_ai_task(task),
                 Some(RootItem::Command(c)) => self.run_command(c),
+                Some(RootItem::System(a)) if a.opens_durations() => self.go(View::Durations(a)),
+                Some(RootItem::StopAwake(_)) => self.stop_awake(),
                 Some(RootItem::System(a)) if a.needs_confirmation() => self.confirm = Some(Confirm::EmptyTrash),
                 Some(RootItem::System(a)) => self.run_system(a),
                 Some(RootItem::Window(a)) => self.arrange_window(a),
@@ -524,6 +568,13 @@ impl App {
                 }
             }
             View::Welcome | View::Ai => {}
+            View::Durations(a) => self.start_for(a, index),
+            View::KeyboardOff => self.turn_keyboard_back_on(),
+            View::Store => {
+                if let Some(row) = self.shown_store().get(index).cloned() {
+                    self.use_listing(&row, alternate);
+                }
+            }
             View::Extension => {
                 let item = self.shown_extension().get(index).cloned();
                 if let (Some(e), Some(item)) = (self.active_extension.clone(), item) {
@@ -631,6 +682,9 @@ impl App {
                 self.delete_snippet();
             }
         }
+        if self.view == View::Store && k.delete {
+            self.confirm_uninstall();
+        }
     }
 
     // ---------- drawing ----------
@@ -655,6 +709,10 @@ impl App {
         });
         let secret = matches!(self.prompt, Some(Prompt::ApiKey(_)));
         if chrome::header(ui, header, self.view != View::Root, &mut self.query, &hint, focus, secret) {
+            // Going back from the Keyboard Off screen would leave the keyboard off out of sight.
+            if self.view == View::KeyboardOff {
+                self.turn_keyboard_back_on();
+            }
             self.go(View::Root);
         }
         if self.query != self.last_query {
@@ -749,6 +807,19 @@ impl App {
                 llm::view::draw(&mut body_ui, &conversation, &models, model.as_ref());
                 None
             }
+            View::Store => {
+                let items = self.store_items();
+                self.drawn = Drawn::Store(items.clone());
+                let store = self.shared.store.lock().unwrap();
+                let status = catalog::view::Status {
+                    loading: store.loading,
+                    error: store.error.as_deref(),
+                    searching: !self.query.trim().is_empty(),
+                };
+                catalog::view::draw(&mut body_ui, &mut self.list, &items, &status, &mut self.icons)
+            }
+            View::Durations(a) => system::view::draw_durations(&mut body_ui, &mut self.list, a),
+            View::KeyboardOff => system::view::draw_keyboard_off(&mut body_ui, self.keyboard_left()),
             // Drawn above, in place of the header and the list.
             View::Welcome => None,
         };
@@ -766,7 +837,10 @@ impl App {
         if self.recording_hotkey {
             return Status::Alert("Type the new shortcut, esc to cancel".into());
         }
-        match self.confirm {
+        match &self.confirm {
+            Some(Confirm::Uninstall { name, .. }) => {
+                return Status::Alert(format!("Move {name} to the Trash? ↩ to confirm, esc to cancel"))
+            }
             Some(Confirm::DeleteAll) => {
                 return Status::Alert("Delete all unpinned entries? ↩ to confirm, esc to cancel".into())
             }
@@ -811,6 +885,11 @@ impl App {
                 Some(e) => format!("{}  ·  Extension", e.manifest.name),
                 None => "Extension".to_string(),
             },
+            View::Store => {
+                let store = self.shared.store.lock().unwrap();
+                let installed = store.listings.iter().filter(|l| self.extensions.iter().any(|e| e.id == l.id)).count();
+                format!("Extension Store  ·  {installed} installed")
+            }
             View::Welcome => format!("Welcome  ·  {} of {}", self.welcome_step + 1, tour::STEPS.len()),
             View::Ai => {
                 let c = self.shared.ai.lock().unwrap();
@@ -821,6 +900,8 @@ impl App {
                     format!("AI  ·  {model}")
                 }
             }
+            View::Durations(a) => a.title().to_string(),
+            View::KeyboardOff => "Keyboard Off".to_string(),
         })
     }
 
@@ -851,11 +932,15 @@ impl App {
             View::Emoji => emoji::view::shortcuts(target),
             View::Processes => processes::view::shortcuts(!self.shown_processes().is_empty()),
             View::Extension => ext::view::item_shortcuts(self.shown_extension().get(self.list.selected)),
+            View::Store => catalog::view::shortcuts(self.shown_store().get(self.list.selected)),
             View::Welcome => tour::view::shortcuts(self.welcome_step, self.recording_hotkey),
             View::Ai => {
                 let models = self.shared.ai_models.lock().unwrap().clone();
                 llm::view::shortcuts(&self.shared.ai.lock().unwrap(), &models, !self.query.trim().is_empty(), target)
             }
+            View::Durations(_) => vec![("Start".into(), "↩")],
+            // Keys do nothing while the keyboard is off.
+            View::KeyboardOff => vec![],
         }
     }
 }
@@ -871,13 +956,16 @@ impl eframe::App for App {
         // Hide when another app is clicked.
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(false);
         if self.screenshot.is_none() {
-            if self.was_focused && !focused && self.shared.visible.load(Ordering::SeqCst) {
+            // While the keyboard is off, the window stays: its button is the way back.
+            let stays = self.view == View::KeyboardOff;
+            if self.was_focused && !focused && !stays && self.shared.visible.load(Ordering::SeqCst) {
                 self.hide();
             }
             self.was_focused = focused;
         }
 
         self.handle_keys(ctx);
+        self.follow_stay_on(ctx);
         // CPU and memory figures stay current while processes are on screen.
         let showing_processes =
             self.view == View::Processes || self.view == View::Root && processes::root_query(&self.query).is_some();
@@ -886,6 +974,7 @@ impl eframe::App for App {
             ctx.request_repaint_after(processes::REFRESH_EVERY);
         }
         self.run_visible_extension();
+        self.load_installed_extensions();
         // Exchange rates are fetched only for someone converting money.
         if self.view == View::Root && self.screenshot.is_none() && convert::asks_for_currency(&self.query) {
             convert::rates::refresh(self.shared.clone(), ctx.clone());

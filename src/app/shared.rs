@@ -7,6 +7,7 @@ use crate::features::convert::Rates;
 use crate::features::extensions::runner::Results;
 use crate::features::files;
 use crate::features::processes::Processes;
+use crate::features::store::Store;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicIsize};
 use std::sync::Mutex;
@@ -30,6 +31,8 @@ pub struct Shared {
     pub processes: Mutex<Processes>,
     /// The latest results of each extension.
     pub extension_results: Mutex<Results>,
+    /// The Extension Store's catalog and the installs in progress.
+    pub store: Mutex<Store>,
     /// The conversation in the AI view, written to as answers stream in.
     pub ai: Mutex<Conversation>,
     /// The models Ollama has installed, as last checked.
@@ -42,6 +45,11 @@ pub struct Shared {
     ignored_changes: Mutex<VecDeque<isize>>,
     /// A message for the footer, sent from a background thread.
     pub toast: Mutex<Option<String>>,
+    /// The `caffeinate` process of Keep Awake, while it runs.
+    pub awake: Mutex<Option<super::stay_on::Awake>>,
+    /// The keyboard, while Disable Keyboard has it off.
+    #[cfg(target_os = "macos")]
+    pub keyboard_off: Mutex<Option<crate::platform::keyboard::KeyboardOff>>,
 }
 
 impl Shared {
@@ -53,6 +61,7 @@ impl Shared {
             rates: Mutex::new(rates),
             processes: Mutex::new(Processes::default()),
             extension_results: Mutex::new(Results::default()),
+            store: Mutex::new(Store::default()),
             ai: Mutex::new(Conversation::default()),
             ai_models: Mutex::new(Models::default()),
             summon: Mutex::new(Summon::default()),
@@ -60,6 +69,9 @@ impl Shared {
             own_change: AtomicIsize::new(-1),
             ignored_changes: Mutex::new(VecDeque::new()),
             toast: Mutex::new(None),
+            awake: Mutex::new(None),
+            #[cfg(target_os = "macos")]
+            keyboard_off: Mutex::new(None),
         }
     }
 
