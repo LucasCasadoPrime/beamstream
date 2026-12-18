@@ -77,6 +77,13 @@ in the search shows it again. It opens with ⌘Space, or
   CPU and memory refreshed every 2 seconds. ↩ asks the app to quit, ⌘↩ force quits.
 - **System commands**: Lock Screen, Sleep, Empty Trash (asks first), Toggle Dark Mode, Toggle Mute,
   Eject All Disks. Also found in French (`verrouiller`, `veille`, `corbeille`…).
+- **Disable Keyboard**: turns the keyboard off while you clean it, for 30 seconds to 5 minutes, then
+  back on by itself. The window shows the time left and a Turn Back On button (the mouse and trackpad
+  still work), and so does the menu bar menu. Media, brightness and volume keys are off too; the
+  power button and Touch ID are not, and a password field with Secure Input on may still get keys.
+- **Keep Awake**: stops the Mac from sleeping for 30 minutes to 4 hours, or until stopped, with the
+  `caffeinate` that comes with macOS. Type `awake` to see until when and stop it; it also ends when
+  Beamstream quits.
 - **AI**, with any model from [Ollama](https://ollama.com) on your Mac (nothing you type leaves it), or
   Claude and OpenAI models with your own API key.
   Type a question and press **Tab** (or `ai …`, or ↩ on **Ask**): the answer is written as it comes,
@@ -195,13 +202,14 @@ docs/              the extension format, the roadmap, images
 
 Views only read data and return the clicked row; they never change state or call the OS.
 `cargo run -- --screenshot out.png --view clipboard --query text` renders a view to a PNG (root,
-clipboard, cases, settings, preferences, files, snippets, emoji, processes, ai, store, `extension:<folder>`, `welcome:<1-3>`), with the search field filled in, using sample content and without
+clipboard, cases, settings, preferences, files, snippets, emoji, processes, ai, store, keyboard, awake, keyboard-off, `extension:<folder>`, `welcome:<1-3>`), with the search field filled in, using sample content and without
 touching the saved history.
 
 ## Permissions
 
 - **Accessibility** (System Settings › Privacy & Security › Accessibility): needed to read the
-  selected text, to paste into other apps, to lock the screen and to arrange windows.
+  selected text, to paste into other apps, to lock the screen, to arrange windows and to turn the
+  keyboard off (Disable Keyboard).
 - **Files and folders**: macOS asks once for Desktop, Documents and Downloads the first time the
   file index is built.
 - **Automation** (Privacy & Security › Automation): asked the first time Empty Trash, Eject All

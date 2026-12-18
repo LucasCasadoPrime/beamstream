@@ -2,7 +2,11 @@
 
 #[cfg(target_os = "macos")]
 pub mod apps;
+#[cfg(target_os = "macos")]
+pub mod awake;
 pub mod hotkeys;
+#[cfg(target_os = "macos")]
+pub mod keyboard;
 #[cfg(target_os = "macos")]
 pub mod keychain;
 #[cfg(target_os = "macos")]

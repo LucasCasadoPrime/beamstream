@@ -123,6 +123,8 @@ pub enum RootItem {
     App(App),
     Command(Command),
     System(Action),
+    /// Keep Awake is on; the text says until when.
+    StopAwake(String),
     Window(windows::Action),
     /// An installed extension; ↩ opens its own view.
     Extension(Extension),
@@ -145,6 +147,8 @@ pub struct Sources<'a> {
     pub ai_model: Option<&'a str>,
     /// Text is selected in the app in front, so AI actions can use it.
     pub has_selection: bool,
+    /// While Keep Awake runs, until when, as its row shows it.
+    pub awake: Option<&'a str>,
 }
 
 /// What the root list shows for `query`, in order: processes for "quit …", a keyword web search,
@@ -205,6 +209,9 @@ pub fn items(query: &str, ask_accessibility: bool, sources: Sources) -> Vec<Root
             .filter(|c| q.is_empty() || matches(q, &format!("{} {} {}", c.title(), c.subtitle(), c.keywords())))
             .map(RootItem::Command),
     );
+    if let Some(until) = sources.awake.filter(|_| !q.is_empty() && matches(q, "stop keeping awake caffeinate")) {
+        items.push(RootItem::StopAwake(until.to_string()));
+    }
     items.extend(system::search(q).into_iter().map(RootItem::System));
     items.extend(windows::search(q).into_iter().map(RootItem::Window));
     items.extend(extensions::search(sources.extensions, q).into_iter().cloned().map(RootItem::Extension));
@@ -251,6 +258,7 @@ mod tests {
             extension_results: &runner::Results::default(),
             ai_model: None,
             has_selection: false,
+            awake: None,
         };
         items(query, ask_accessibility, sources)
     }
@@ -288,6 +296,33 @@ mod tests {
     }
 
     #[test]
+    fn stop_awake_shows_only_when_on() {
+        let none = Catalog::with_apps(Vec::new());
+        let engines = web::default_engines();
+        let snippets = Snippets::with(Vec::new());
+        let awake_search = |query: &str, awake: Option<&str>| {
+            let sources = Sources {
+                apps: &none,
+                files: &mut files::Index::default(),
+                engines: &engines,
+                rates: &Rates::default(),
+                snippets: &snippets,
+                processes: &Processes::default(),
+                extensions: &[],
+                extension_results: &runner::Results::default(),
+                ai_model: None,
+                has_selection: false,
+                awake,
+            };
+            items(query, false, sources)
+        };
+        let stop = RootItem::StopAwake("On until 15:30".into());
+        assert!(!awake_search("awake", None).contains(&stop));
+        assert_eq!(awake_search("awake", Some("On until 15:30"))[0], stop);
+        assert!(!awake_search("lock", Some("On until 15:30")).contains(&stop));
+    }
+
+    #[test]
     fn asks_the_ai_when_a_model_is_installed() {
         let none = Catalog::with_apps(Vec::new());
         let engines = web::default_engines();
@@ -304,6 +339,7 @@ mod tests {
                 extension_results: &runner::Results::default(),
                 ai_model: Some("gemma3:4b"),
                 has_selection,
+                awake: None,
             };
             items(query, false, sources)
         };

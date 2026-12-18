@@ -11,6 +11,7 @@ mod prompt;
 mod screenshot;
 pub mod shared;
 mod snippets;
+mod stay_on;
 mod store;
 mod welcome;
 
@@ -30,7 +31,7 @@ use crate::features::preferences::{self as prefs, choices, LaunchAtLogin, Prefer
 use crate::features::processes::{self, Process};
 use crate::features::snippets::Snippets;
 use crate::features::store::{self as catalog, Row as Listed};
-use crate::features::system::Action;
+use crate::features::system::{self, durations, Action};
 use crate::features::welcome as tour;
 use crate::features::windows;
 use crate::ui::chrome::{self, Shortcut, Status};
@@ -68,6 +69,10 @@ enum View {
     Welcome,
     /// The AI conversation in `Shared::ai`; the search field takes the next question.
     Ai,
+    /// How long Disable Keyboard or Keep Awake should last.
+    Durations(Action),
+    /// The keyboard is off: time left and a button to turn it back on.
+    KeyboardOff,
 }
 
 /// The rows drawn in the last frame. Keys act on them, so ↩ runs what was on screen even when
@@ -108,6 +113,9 @@ impl View {
             "processes" => View::Processes,
             "ai" => View::Ai,
             "store" => View::Store,
+            "keyboard" => View::Durations(Action::DisableKeyboard),
+            "awake" => View::Durations(Action::KeepAwake),
+            "keyboard-off" => View::KeyboardOff,
             _ => View::Root,
         }
     }
@@ -127,6 +135,8 @@ impl View {
             View::Store => catalog::view::HINT,
             View::Welcome => "",
             View::Ai => llm::view::HINT,
+            View::Durations(_) => "Choose how long...",
+            View::KeyboardOff => "",
         }
     }
 }
@@ -169,6 +179,8 @@ pub struct App {
     ctx: egui::Context,
     #[cfg(target_os = "macos")]
     tray: Option<crate::platform::tray::Tray>,
+    /// What the menu bar shows for the keyboard and Keep Awake, so it is only updated on a change.
+    tray_texts: (Option<String>, Option<String>),
 }
 
 impl App {
@@ -207,6 +219,7 @@ impl App {
             ctx: cc.egui_ctx.clone(),
             #[cfg(target_os = "macos")]
             tray: None,
+            tray_texts: (None, None),
         };
 
         apps::index::refresh(app.shared.clone(), cc.egui_ctx.clone());
@@ -283,10 +296,23 @@ impl App {
         #[cfg(target_os = "macos")]
         {
             let (shared, c) = (self.shared.clone(), ctx.clone());
-            self.tray = crate::platform::tray::make(&self.prefs.hotkey.label(), move || {
-                let (shared, ctx) = (shared.clone(), c.clone());
-                crate::platform::on_main(move |mtm| shared.open(&ctx, mtm, None, None));
-            });
+            let (keyboard_shared, keyboard_ctx) = (self.shared.clone(), ctx.clone());
+            let (awake_shared, awake_ctx) = (self.shared.clone(), ctx.clone());
+            self.tray = crate::platform::tray::make(
+                &self.prefs.hotkey.label(),
+                move || {
+                    let (shared, ctx) = (shared.clone(), c.clone());
+                    crate::platform::on_main(move |mtm| shared.open(&ctx, mtm, None, None));
+                },
+                move || {
+                    keyboard_shared.turn_keyboard_back_on();
+                    keyboard_ctx.request_repaint();
+                },
+                move || {
+                    awake_shared.stop_awake();
+                    awake_ctx.request_repaint();
+                },
+            );
         }
         self.apply_hotkeys();
     }
@@ -345,6 +371,7 @@ impl App {
         #[cfg(not(target_os = "macos"))]
         let ask_accessibility = false;
         let ai_model = self.ai_model();
+        let awake = self.shared.awake_until().map(durations::awake_subtitle);
         let sources = Sources {
             apps: &self.shared.apps.lock().unwrap(),
             files: &mut self.shared.files.lock().unwrap(),
@@ -356,6 +383,7 @@ impl App {
             extension_results: &self.shared.extension_results.lock().unwrap(),
             ai_model: ai_model.as_ref().map(|m| m.name.as_str()),
             has_selection: self.selection.as_ref().is_some_and(|s| !s.trim().is_empty()),
+            awake: awake.as_deref(),
         };
         launcher::items(&self.query, ask_accessibility, sources)
     }
@@ -415,7 +443,8 @@ impl App {
             View::Processes => self.shown_processes().len(),
             View::Extension => self.shown_extension().len(),
             View::Store => self.shown_store().len(),
-            View::Welcome | View::Ai => 0,
+            View::Durations(a) => durations::choices(a).len(),
+            View::Welcome | View::Ai | View::KeyboardOff => 0,
         }
     }
 
@@ -490,6 +519,8 @@ impl App {
                 Some(RootItem::Ask(question)) => self.ask_ai(&question),
                 Some(RootItem::AiTask(task)) => self.run_ai_task(task),
                 Some(RootItem::Command(c)) => self.run_command(c),
+                Some(RootItem::System(a)) if a.opens_durations() => self.go(View::Durations(a)),
+                Some(RootItem::StopAwake(_)) => self.stop_awake(),
                 Some(RootItem::System(a)) if a.needs_confirmation() => self.confirm = Some(Confirm::EmptyTrash),
                 Some(RootItem::System(a)) => self.run_system(a),
                 Some(RootItem::Window(a)) => self.arrange_window(a),
@@ -537,6 +568,8 @@ impl App {
                 }
             }
             View::Welcome | View::Ai => {}
+            View::Durations(a) => self.start_for(a, index),
+            View::KeyboardOff => self.turn_keyboard_back_on(),
             View::Store => {
                 if let Some(row) = self.shown_store().get(index).cloned() {
                     self.use_listing(&row, alternate);
@@ -676,6 +709,10 @@ impl App {
         });
         let secret = matches!(self.prompt, Some(Prompt::ApiKey(_)));
         if chrome::header(ui, header, self.view != View::Root, &mut self.query, &hint, focus, secret) {
+            // Going back from the Keyboard Off screen would leave the keyboard off out of sight.
+            if self.view == View::KeyboardOff {
+                self.turn_keyboard_back_on();
+            }
             self.go(View::Root);
         }
         if self.query != self.last_query {
@@ -781,6 +818,8 @@ impl App {
                 };
                 catalog::view::draw(&mut body_ui, &mut self.list, &items, &status, &mut self.icons)
             }
+            View::Durations(a) => system::view::draw_durations(&mut body_ui, &mut self.list, a),
+            View::KeyboardOff => system::view::draw_keyboard_off(&mut body_ui, self.keyboard_left()),
             // Drawn above, in place of the header and the list.
             View::Welcome => None,
         };
@@ -861,6 +900,8 @@ impl App {
                     format!("AI  ·  {model}")
                 }
             }
+            View::Durations(a) => a.title().to_string(),
+            View::KeyboardOff => "Keyboard Off".to_string(),
         })
     }
 
@@ -897,6 +938,9 @@ impl App {
                 let models = self.shared.ai_models.lock().unwrap().clone();
                 llm::view::shortcuts(&self.shared.ai.lock().unwrap(), &models, !self.query.trim().is_empty(), target)
             }
+            View::Durations(_) => vec![("Start".into(), "↩")],
+            // Keys do nothing while the keyboard is off.
+            View::KeyboardOff => vec![],
         }
     }
 }
@@ -912,13 +956,16 @@ impl eframe::App for App {
         // Hide when another app is clicked.
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(false);
         if self.screenshot.is_none() {
-            if self.was_focused && !focused && self.shared.visible.load(Ordering::SeqCst) {
+            // While the keyboard is off, the window stays: its button is the way back.
+            let stays = self.view == View::KeyboardOff;
+            if self.was_focused && !focused && !stays && self.shared.visible.load(Ordering::SeqCst) {
                 self.hide();
             }
             self.was_focused = focused;
         }
 
         self.handle_keys(ctx);
+        self.follow_stay_on(ctx);
         // CPU and memory figures stay current while processes are on screen.
         let showing_processes =
             self.view == View::Processes || self.view == View::Root && processes::root_query(&self.query).is_some();
